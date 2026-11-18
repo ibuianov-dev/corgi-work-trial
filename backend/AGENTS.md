@@ -5,8 +5,8 @@ invariants apply here and are enforced here.
 
 ## Stack
 
-- Python 3.12, FastAPI, Pydantic v2
-- SQLAlchemy 2.0 (typed ORM) + Alembic migrations, psycopg 3
+- Python 3.15, FastAPI, Pydantic v2 (+ pydantic-settings for `.env` config)
+- SQLAlchemy 2.1 (typed ORM) + Alembic migrations, psycopg 3
 - PostgreSQL on Supabase (use the **direct/session** connection string for migrations)
 - argon2-cffi for password hashing, PyJWT for the JWT in an HttpOnly cookie
 - httpx for Alpaca/Plaid HTTP (or official SDKs, wrapped, see Integrations)
