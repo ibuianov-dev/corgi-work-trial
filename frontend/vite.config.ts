@@ -11,4 +11,8 @@ export default defineConfig({
       '@': path.resolve(import.meta.dirname, './src'),
     },
   },
+  server: {
+    // Same-origin /api in dev, mirroring the Vercel rewrite in production.
+    proxy: { '/api': 'http://localhost:8000' },
+  },
 })

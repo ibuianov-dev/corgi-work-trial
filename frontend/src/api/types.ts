@@ -1,0 +1,190 @@
+// API response types. Every money/quantity/price/ratio value is a decimal STRING.
+// The frontend never does arithmetic on these; it only formats them.
+
+export type Money = string
+export type Qty = string
+export type Price = string
+export type Ratio = string
+export type Role = "customer" | "ops"
+
+export interface User {
+  id: string
+  email: string
+  name: string
+  role: Role
+}
+
+export interface BankLink {
+  institution: string
+  account_name: string
+  mask: string
+  source: string
+}
+
+export type TransferStatus = "pending" | "settled"
+
+export interface Transfer {
+  id: string
+  external_id: string | null
+  amount: Money
+  status: TransferStatus
+  initiated_at: string
+  settled_at: string | null
+  available_from: string
+  source: string
+}
+
+export interface Holding {
+  symbol: string
+  target_weight: Ratio
+  quantity: Qty
+  price: Price
+  price_date: string
+  market_value: Money
+}
+
+export interface Portfolio {
+  as_of: string
+  account_value: Money
+  contributions: Money
+  investment_gain: Money
+  cash: Money
+  reserved_cash: Money
+  available_cash: Money
+  accrued_dividends: Money
+  market_value: Money
+  pending_deposits: Transfer[]
+  holdings: Holding[]
+  bank: BankLink
+  latest_return: { period: string; label: string; value: Ratio; version: number; revised: boolean } | null
+}
+
+export type OrderStatus = "new" | "accepted" | "partially_filled" | "filled" | "canceled" | "rejected"
+
+export interface Order {
+  id: string
+  client_order_id: string
+  alpaca_order_id: string | null
+  symbol: string
+  notional: Money
+  status: OrderStatus
+  filled_qty: Qty | null
+  filled_avg_price: Price | null
+  submitted_at: string
+  filled_at: string | null
+  journal_id: string | null
+  source: string
+}
+
+export interface Transaction {
+  id: string
+  date: string
+  kind: "deposit" | "buy" | "dividend_earned" | "dividend_paid"
+  description: string
+  amount: Money // effect on customer cash; "0.00" for an accrual
+  status: string
+  available_from?: string // pending deposits only
+  journal_id: string | null
+  source: string
+}
+
+export interface StatementInputs {
+  days_in_month: number
+  bmv: Money
+  bmv_date: string
+  emv_date: string
+  cash: Money
+  holdings: { symbol: string; quantity: Qty; price: Price; value: Money }[]
+  market_value: Money
+  dividends: { symbol: string; ex_date: string; pay_date: string; amount: Money; journal_id: string }[]
+  accrued_dividends: Money
+  emv: Money
+  flows: { date: string; amount: Money; weight: string; weight_ratio: Ratio; weighted: Money; journal_id: string }[]
+  net_flows: Money
+  denominator: Money
+  gain: Money
+  journal_ids: string[]
+}
+
+export interface StatementVersion {
+  id: string
+  version: number
+  return: Ratio | null
+  computed_at: string
+  first_viewed_at: string | null
+  supersedes_id: string | null
+  correction: { id: string; event_id: string; created_by: string; created_at: string; reason: string } | null
+  inputs: StatementInputs
+}
+
+export interface Statement {
+  period: string
+  label: string
+  versions: StatementVersion[] // ascending; [0] is what the customer originally saw
+}
+
+export interface ExternalEvent {
+  id: string
+  source: string
+  external_id: string
+  type: string
+  summary: string
+  occurred_at: string
+  received_at: string
+  status: "processed" | "pending_review"
+  deliveries: number
+  journal_ids: string[]
+  payload: Record<string, string>
+}
+
+export interface Correction {
+  id: string
+  type: string
+  event_id: string
+  created_by: string
+  created_at: string
+  reason: string
+  journal_ids: string[]
+  statement_changes: { period: string; from_id: string; to_id: string; from_return: Ratio; to_return: Ratio }[]
+}
+
+export interface ReconItem {
+  key: string
+  label: string
+  kind: "money" | "qty"
+  ledger: string | null
+  custodian: string | null
+  difference: string
+  status: "matched" | "amount_mismatch" | "missing_in_ledger" | "missing_at_custodian"
+  note?: string
+}
+
+export interface Reconciliation {
+  as_of: string
+  items: ReconItem[]
+}
+
+export interface LedgerEntry {
+  account: string
+  unit: string
+  amount: string
+}
+
+export interface Journal {
+  id: string
+  kind: string
+  effective_date: string
+  posted_at: string
+  origin_type: "external_event" | "order_fill" | "correction"
+  origin_id: string
+  created_by: string
+  reason: string | null
+  reverses_journal_id: string | null
+  zero_sum: boolean
+  entries: LedgerEntry[]
+}
+
+export interface Ledger {
+  balances: LedgerEntry[]
+  journals: Journal[]
+}

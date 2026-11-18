@@ -49,3 +49,6 @@ Now that I have the problem overview I'll create AGENTS.md files to establish th
 
 ## Nov 18, 1:44 PM: AGENTS.md
 All the AGENTS.md files based on the whole context of application were created to speed up the development. Now it's time to draft out all the backend api endpoints and generate very simple frontend with AI. I'll get to creating great frontend side and polishing it by the end of this project when all the backend logic works well because no matter how good the UI is if the app doesn't function it's unacceptable user experience.
+
+## Nov 18, 3:30 PM: Frontend
+Interactive frontend layout for both roles is done. Very simplistic and minimalistic at this point because the objective was to make it work with mock data and update interactively for both roles. Now the next objective is to write backend with mock data and integrate it to test. Once that is done, I can get to work on sandbox integration, secuirty, database and everything else
