@@ -1,0 +1,41 @@
+# Corgi Work Trial Process Notes
+
+## Nov 18, 10:54 AM: Initial thoughts before starting
+**The assessment is graded based on:**
+1. Understanding the financial problem: 30 points
+2. The working app: 25 points
+3. Sandbox integrations: 20 points
+4. Live debrief: 15 points
+5. Engineering judgement: 10 points
+
+I can choose one track for the work trial out of three options:
+1. Policy administration
+2. Investmet app
+3. Neobank
+
+The main objective across all the tracks is to create both roles in the platform and a consistent and trackable money flow. Connect at least two external services using their sandboxes (Stripe and Plaid are the first to come to mind but we'll see later). In the repository indicate what parts are live and what are simulated. Use US dollars, fictional customer data and tested credentials.
+
+## Nov 18, 11:23 AM: Tracks review
+After reading through all the options I've decided to go with track 2: investment app. I've worked with Plaid and Alpaca data before and with late-arriving corrections, which is what the debrief scenario tests.
+
+**Core functionality:**
+For customer: fund their account, invest in model portfolios, view portfolio and performance
+For operations: check transactions, investigate differences, process corrections. 
+
+**Scenario to get right:** A late dividend arrives after the customer has seen their monthly return. I need to apply it, update the affected figures, and keep the originally reported return visible next to the revised one.
+
+**Assumptions so far (might change):** USD only, no fees, fixed documented prices, penny rounding on fractional shares, deposits are not counted as investment earnings, and a dividend belongs to the period of its ex-date. 
+
+## Nov 18, 11:37 AM: Tech stack and choices
+- **Backend**: Python and FastAPI. It's good for working with data, math and has great support among virtually every major fintech API out there. Alpaca and Plaid are well supported for python and I plan to use their sandboxes for the app.
+- **Frontend**: React with Vite, TailwindCSS, ShadcnUI. Fast, simple and somewhat default frontend stack for the modern applications. 
+- **Architecture**: no microservices for this 48hr project. A monolith with webhook handlers would work great. It's important to separate a monolith once the app is grown and use advanced system design concepts to build reliable backends but that would be an overkill for a 2 days project. When the deadline is tought you need to focus on features and shipping. 
+- **Database**: must be an SQL database because ACID is a must-have for this kind of financial application where data consistency essential. I would go with PostgreSQL because I most developers have experience with it and it's the most reliable SQL database out there. I am not going for AWS so instead of RDS I'll use Supabase.
+- **Deploy**: Since I am going with a monolith architecture here I won't use AWS services. I can deploy frontend on Vercel and the API on Render maybe (I'll get back to that later). 
+- **Auth**: Two seeded users (customer and ops) with demo credentials in the README. Passwords are hashed with argon2, which handles salting itself, and stored in a `users` table in postgres with a role column. FastAPI issues a signed session cookie and checks the role on each route. Every correction records who made it, when and why, so it can be traced to a person.
+- No OAuth or sign-up: reviewers just need demo logins for both roles, and those features cost time without showing the money flow.
+- **Money handling**: All amounts are stored as exact decimals (NUMERIC in Postgres, Decimal in Python), never floats. A float error in a return calculation is the kind of bug that quietly erodes trust in a financial product.
+- **Ledger and corrections**: The ledger is append-only. A correction (like a late dividend) adds new entries and a new version of the affected return and never overwrites history, so the customer's original number stays visible next to the revised one. Incoming events are deduplicated on source + external ID, so the same event sent twice only changes the balance once.
+
+Okay, I think that's about it. I might add some bullet points during the process. Now I will sketch a simple system design for the app. After that with all the information and context available (including this .md file) I will create one global AGENTS.md and two local: one for frontend and one for backend file for more comprehensive AI use and efficient collaboration with Claude Code. 
+
