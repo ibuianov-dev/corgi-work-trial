@@ -4,23 +4,38 @@ FastAPI monolith for Corgi Invest. Read `AGENTS.md` here and at the repo root fi
 
 ```bash
 uv sync
-uv run backend            # API on http://localhost:8000 (docs at /api/docs)
-uv run pytest             # tests
-uv run ruff check src tests && uv run ruff format src tests
+cp .env.example .env      # then fill DATABASE_URL (pooler :6543) and DATABASE_URL_DIRECT (:5432)
+uv run alembic upgrade head
+uv run backend            # API on http://localhost:8000 (docs at /api/docs); seeds an empty DB
+uv run python -m backend.seed   # wipe + re-seed the demo data (also: POST /api/dev/reset)
 ```
 
 Run the frontend (`cd ../frontend && npm run dev`); Vite proxies `/api` to port 8000.
 
-## Current stage: in-memory, no integrations
+### Tests
 
-- **Storage:** an in-memory store (`store.py`) with a per-request transaction that rolls back on
-  error. It is re-seeded on every start and by `POST /api/dev/reset`. Postgres comes next; each
-  dataclass in `models.py` maps to one table.
-- **Custodian:** `integrations/fake_broker.py` simulates Alpaca. It keeps its own books, settles
-  deposits after `SIM_SETTLE_SECONDS`, fills orders after `SIM_FILL_SECONDS` at the documented
-  price table, and reports dividends on request. Its events are labelled `simulated:alpaca`.
-- **Seed:** `seed.py` replays the demo story through the real code paths (no hand-written ledger
-  rows). `uv run python -m backend.seed` prints the October return as a sanity check.
+Tests use a throwaway local Postgres (never Supabase; the suite refuses a Supabase URL). The
+schema is built by the real Alembic migrations, and every test starts from a fresh seed.
+
+```bash
+docker run -d --name corgi-test-db -e POSTGRES_PASSWORD=test -e POSTGRES_DB=corgi_test \
+  -p 54329:5432 postgres:17-alpine
+uv run pytest
+uv run ruff check src tests migrations && uv run ruff format src tests migrations
+```
+
+## Current stage: Postgres, simulated custodian
+
+- **Storage:** Postgres on Supabase. `models.py` holds the tables (SQLAlchemy, mapped as
+  dataclasses); `store.py` gives each request one session and one transaction that rolls back
+  on error. The database enforces dedupe (`UNIQUE(source, external_id)`), the five ledger
+  accounts, whole-cent USD entries, statement version uniqueness and non-empty correction reasons.
+- **Custodian:** `integrations/fake_broker.py` simulates Alpaca, keeping its own books in
+  `sim_broker_*` tables. It settles deposits after `SIM_SETTLE_SECONDS`, fills orders after
+  `SIM_FILL_SECONDS` at the documented price table, and reports dividends on request. Its events
+  are labelled `simulated:alpaca`.
+- **Seed:** `seed.py` replays the demo story through the real code paths (no hand-written
+  ledger rows).
 
 ## Layout
 
@@ -29,8 +44,8 @@ src/backend/
   main.py            app, routers, error format
   config.py          settings (.env)
   money.py           Decimal helpers; the only place that rounds
-  models.py          records (future tables)
-  store.py           in-memory DB + transaction
+  models.py          tables (SQLAlchemy 2, dataclass-mapped)
+  store.py           session-per-request Store + engine (pooler-safe)
   auth.py            argon2, JWT cookie, role guards
   ingestion.py       normalize → dedupe (source, external_id) → dispatch; custodian polling
   services.py        use cases called by routes (the only callers of integrations, with ingestion)
@@ -38,6 +53,7 @@ src/backend/
   integrations/      fake_broker (simulated Alpaca)
   api/               routes + schemas (mirror frontend/src/api/types.ts)
   seed.py, runtime.py
+migrations/          Alembic (runs over DATABASE_URL_DIRECT)
 ```
 
 ## Endpoints

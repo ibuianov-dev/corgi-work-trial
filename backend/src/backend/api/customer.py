@@ -26,7 +26,7 @@ router = APIRouter(prefix="/api", tags=["customer"])
 def get_portfolio(user: CustomerUser) -> PortfolioOut:
     with DB.tx() as s:
         t = now()
-        services.sync(s, get_broker(), t)
+        services.sync(s, get_broker(s), t)
         account = own_account(s, user)
         today = t.date()
         v = value_account(s, account.id, today)
@@ -81,7 +81,7 @@ def get_portfolio(user: CustomerUser) -> PortfolioOut:
 @router.get("/orders", response_model=list[OrderOut])
 def get_orders(user: CustomerUser) -> list[OrderOut]:
     with DB.tx() as s:
-        services.sync(s, get_broker(), now())
+        services.sync(s, get_broker(s), now())
         account = own_account(s, user)
         mine = [o for o in s.orders.values() if o.account_id == account.id]
         return [OrderOut.model_validate(o) for o in sorted(mine, key=lambda o: (o.submitted_at, o.id), reverse=True)]
@@ -90,7 +90,7 @@ def get_orders(user: CustomerUser) -> list[OrderOut]:
 @router.get("/transactions", response_model=list[TransactionOut])
 def get_transactions(user: CustomerUser) -> list[TransactionOut]:
     with DB.tx() as s:
-        services.sync(s, get_broker(), now())
+        services.sync(s, get_broker(s), now())
         return transactions_out(s, own_account(s, user))
 
 
@@ -114,7 +114,7 @@ def get_statements(user: CustomerUser) -> list[StatementOut]:
 def create_deposit(body: AmountIn, user: CustomerUser) -> TransferOut:
     amount = parse_amount(body.amount)
     with DB.tx() as s:
-        transfer = services.deposit(s, get_broker(), own_account(s, user), amount, now())
+        transfer = services.deposit(s, get_broker(s), own_account(s, user), amount, now())
         return TransferOut.model_validate(transfer)
 
 
@@ -123,6 +123,6 @@ def create_investment(body: AmountIn, user: CustomerUser) -> list[OrderOut]:
     amount = parse_amount(body.amount)
     with DB.tx() as s:
         t = now()
-        services.sync(s, get_broker(), t)
-        placed = services.invest(s, get_broker(), own_account(s, user), amount, t)
+        services.sync(s, get_broker(s), t)
+        placed = services.invest(s, get_broker(s), own_account(s, user), amount, t)
         return [OrderOut.model_validate(o) for o in placed]

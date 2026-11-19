@@ -6,11 +6,10 @@ import pytest
 from backend.domain import ledger
 from backend.domain.ledger import UnbalancedJournal, post_journal
 from backend.errors import ApiError
-from backend.store import Store
 from tests.conftest import NOW
 
 
-def _post(s: Store, entries):
+def _post(s, entries):
     return post_journal(
         s,
         account_id="A-1",
@@ -25,22 +24,23 @@ def _post(s: Store, entries):
     )
 
 
-def test_balanced_journal_is_posted():
-    s = Store()
+def test_balanced_journal_is_posted(seeded):
+    s, _ = seeded
     j = _post(s, [(ledger.CUSTOMER_CASH, "USD", D("10.00")), (ledger.DEPOSITS, "USD", D("-10.00"))])
     assert j.id in s.journals and ledger.is_zero_sum(j.entries)
 
 
-def test_unbalanced_usd_is_rejected_and_nothing_is_stored():
-    s = Store()
+def test_unbalanced_usd_is_rejected_and_nothing_is_stored(seeded):
+    s, _ = seeded
+    before = len(s.journals.values())
     with pytest.raises(UnbalancedJournal):
         _post(s, [(ledger.CUSTOMER_CASH, "USD", D("10.00")), (ledger.DEPOSITS, "USD", D("-9.99"))])
-    assert s.journals == {}
+    assert len(s.journals.values()) == before
 
 
-def test_each_unit_must_balance_separately():
+def test_each_unit_must_balance_separately(seeded):
     """USD balances but the shares don't: shares aren't dollars, so this must fail."""
-    s = Store()
+    s, _ = seeded
     with pytest.raises(UnbalancedJournal):
         _post(
             s,
@@ -53,20 +53,20 @@ def test_each_unit_must_balance_separately():
         )
 
 
-def test_unrounded_cash_and_unknown_accounts_are_rejected():
-    s = Store()
+def test_unrounded_cash_and_unknown_accounts_are_rejected(seeded):
+    s, _ = seeded
     with pytest.raises(ApiError):
         _post(s, [(ledger.CUSTOMER_CASH, "USD", D("0.001")), (ledger.DEPOSITS, "USD", D("-0.001"))])
     with pytest.raises(ApiError):
         _post(s, [("fees", "USD", D("1.00")), (ledger.DEPOSITS, "USD", D("-1.00"))])
 
 
-def test_reversal_appends_a_negated_journal():
-    s = Store()
+def test_reversal_appends_a_negated_journal(seeded):
+    s, _ = seeded
     j = _post(s, [(ledger.CUSTOMER_CASH, "USD", D("10.00")), (ledger.DEPOSITS, "USD", D("-10.00"))])
     r = ledger.reverse_journal(s, j.id, by="ops@corgi.demo", reason="test", now=NOW)
     assert r.reverses_journal_id == j.id and s.journals[j.id] is j
-    assert ledger.balance(s, "A-1", ledger.CUSTOMER_CASH) == 0
+    assert ledger.balance(s, "A-1", ledger.CUSTOMER_CASH) == D("3000.00")
     with pytest.raises(ApiError):
         ledger.reverse_journal(s, j.id, by="ops@corgi.demo", reason="again", now=NOW)
 

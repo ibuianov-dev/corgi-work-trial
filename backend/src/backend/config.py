@@ -1,5 +1,5 @@
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, Self
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     env: Literal["dev", "prod"] = "dev"
+    database_url: str = ""  # transaction pooler (app)
+    database_url_direct: str = ""  # session pooler / direct (migrations)
     jwt_secret: str = DEV_SECRET
     jwt_ttl_minutes: int = 480
     cookie_name: str = "corgi_session"
@@ -22,7 +24,7 @@ class Settings(BaseSettings):
     sim_fill_seconds: int = 3  # how long a new order takes to fill
 
     @model_validator(mode="after")
-    def _prod_needs_real_secret(self) -> Settings:
+    def _prod_needs_real_secret(self) -> Self:
         if self.env == "prod" and self.jwt_secret == DEV_SECRET:
             raise ValueError("JWT_SECRET must be set in production")
         return self

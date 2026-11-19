@@ -74,14 +74,14 @@ def test_late_dividend_creates_v2_and_preserves_v1(seeded):
     report = next(e for e in s.events.values() if e.type == "dividend.reported")
     assert report.status == "pending_review"
     v1 = returns.versions(s, "A-1", "2026-10")[0]
-    v1_before = copy.deepcopy(v1)
+    v1_before = (v1.return_ratio, copy.deepcopy(v1.inputs), v1.computed_at, v1.first_viewed_at)
 
     c = dividends.apply_reported_dividend(s, report.id, actor="ops@corgi.demo", reason="Late BND dividend", now=NOW)
 
     v1_after, v2 = returns.versions(s, "A-1", "2026-10")
-    assert v1_after == v1_before  # untouched
+    assert (v1_after.return_ratio, v1_after.inputs, v1_after.computed_at, v1_after.first_viewed_at) == v1_before
     assert v2.return_ratio == D("0.02147030") and v2.supersedes_id == v1.id and v2.correction_id == c.id
-    assert v2.inputs["accrued_dividends"] == D("7.63")
+    assert v2.inputs["accrued_dividends"] == "7.63"
     assert c.created_by == "ops@corgi.demo" and report.status == "processed"
     ex, paid = (s.journals[j] for j in c.journal_ids)
     assert (ex.effective_date.isoformat(), paid.effective_date.isoformat()) == ("2026-10-30", "2026-11-05")
@@ -99,7 +99,7 @@ def test_late_dividend_re_versions_later_months_too(seeded):
     c = dividends.apply_reported_dividend(s, report.id, actor="ops@corgi.demo", reason="Late", now=NOW)
     assert [ch["period"] for ch in c.statement_changes] == ["2026-10", "2026-11"]
     nov = returns.versions(s, "A-1", "2026-11")
-    assert nov[-1].inputs["bmv"] == nov[0].inputs["bmv"] + D("7.63")
+    assert D(nov[-1].inputs["bmv"]) == D(nov[0].inputs["bmv"]) + D("7.63")
 
 
 def test_reconciliation_flags_then_clears_the_dividend(seeded):

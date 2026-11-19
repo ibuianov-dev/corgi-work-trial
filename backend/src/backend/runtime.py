@@ -1,32 +1,31 @@
-"""Process-wide state: the in-memory DB and the simulated custodian. Reset re-seeds both."""
+"""Process-wide helpers: the clock, the custodian client, seeding."""
 
 from datetime import UTC, datetime
 
 from backend.config import get_settings
 from backend.integrations.fake_broker import FakeBroker
-from backend.seed import build
-from backend.store import DB
-
-
-class _Runtime:
-    broker: FakeBroker | None = None
-
-
-RUNTIME = _Runtime()
-
-
-def reset() -> None:
-    store, broker = build(get_settings())
-    DB.replace(store)
-    RUNTIME.broker = broker
-
-
-def get_broker() -> FakeBroker:
-    if RUNTIME.broker is None:
-        reset()
-    assert RUNTIME.broker is not None
-    return RUNTIME.broker
+from backend.seed import make_broker, seed
+from backend.store import DB, Store
 
 
 def now() -> datetime:
     return datetime.now(UTC)
+
+
+def get_broker(s: Store) -> FakeBroker:
+    """The custodian client for this request (simulated for now; Alpaca later)."""
+    return make_broker(s, get_settings())
+
+
+def reset() -> None:
+    """Wipe every table and replay the demo story, in one transaction."""
+    with DB.tx() as s:
+        s.truncate_all()
+        seed(s, get_settings())
+
+
+def ensure_seeded() -> None:
+    """Seed an empty database (first deploy). Never touches existing data."""
+    with DB.tx() as s:
+        if s.is_empty():
+            seed(s, get_settings())

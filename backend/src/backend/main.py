@@ -7,12 +7,12 @@ from fastapi import FastAPI
 from backend.api import auth_routes, customer, dev, ops
 from backend.config import get_settings
 from backend.errors import install_error_handlers
-from backend.runtime import reset
+from backend.runtime import ensure_seeded
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    reset()  # in-memory store: seed on startup
+    ensure_seeded()  # first boot on an empty database; existing data is never touched
     yield
 
 
@@ -23,7 +23,7 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health", tags=["meta"])
     def health() -> dict[str, str]:
-        return {"status": "ok", "storage": "in-memory", "custodian": "simulated"}
+        return {"status": "ok", "storage": "postgres", "custodian": "simulated"}
 
     app.include_router(auth_routes.router)
     app.include_router(customer.router)

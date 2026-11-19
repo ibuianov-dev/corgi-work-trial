@@ -14,7 +14,7 @@ from backend.domain import ledger
 from backend.domain.funding import DEPOSIT_SETTLED
 from backend.domain.valuation import Valuation, value_account
 from backend.models import StatementVersion
-from backend.money import ZERO, round_ratio
+from backend.money import ZERO, jsonable, round_ratio
 from backend.store import Store
 
 
@@ -130,7 +130,7 @@ def freeze_month(
         period=period,
         version=number,
         return_ratio=ratio,
-        inputs=inputs,
+        inputs=jsonable(inputs),
         computed_at=now,
         supersedes_id=previous[-1].id if previous else None,
         correction_id=correction_id,
@@ -148,12 +148,14 @@ def revise_from(s: Store, account_id: str, from_date: date, now: datetime, corre
         before = versions(s, account_id, period)[-1]
         after = freeze_month(s, account_id, period, now, correction_id)
         changes.append(
-            {
-                "period": period,
-                "from_id": before.id,
-                "to_id": after.id,
-                "from_return": before.return_ratio,
-                "to_return": after.return_ratio,
-            }
+            jsonable(
+                {
+                    "period": period,
+                    "from_id": before.id,
+                    "to_id": after.id,
+                    "from_return": before.return_ratio,
+                    "to_return": after.return_ratio,
+                }
+            )
         )
     return changes

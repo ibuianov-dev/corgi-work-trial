@@ -2,6 +2,7 @@
 
 import re
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
 from backend.errors import ApiError
 
@@ -48,3 +49,14 @@ def parse_amount(raw: str) -> Decimal:
 def fmt(x: Decimal) -> str:
     """Plain decimal string, never scientific notation."""
     return format(x, "f")
+
+
+def jsonable(value: Any) -> Any:
+    """Decimals → plain strings (recursively) so snapshots survive JSONB exactly."""
+    if isinstance(value, Decimal):
+        return fmt(value)
+    if isinstance(value, dict):
+        return {k: jsonable(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [jsonable(v) for v in value]
+    return value

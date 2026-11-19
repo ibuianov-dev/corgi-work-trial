@@ -23,7 +23,7 @@ router = APIRouter(prefix="/api/ops", tags=["ops"])
 @router.get("/events", response_model=list[EventOut])
 def list_events(_: OpsUser) -> list[EventOut]:
     with DB.tx() as s:
-        services.sync(s, get_broker(), now())
+        services.sync(s, get_broker(s), now())
         events = sorted(s.events.values(), key=lambda e: (e.received_at, e.id), reverse=True)
         return [EventOut.model_validate(e) for e in events]
 
@@ -47,7 +47,7 @@ def list_corrections(_: OpsUser) -> list[CorrectionOut]:
 def get_reconciliation(_: OpsUser) -> ReconciliationOut:
     with DB.tx() as s:
         t = now()
-        broker = get_broker()
+        broker = get_broker(s)
         services.sync(s, broker, t)
         items = []
         for account in s.accounts.values():
@@ -58,7 +58,7 @@ def get_reconciliation(_: OpsUser) -> ReconciliationOut:
 @router.get("/ledger", response_model=LedgerOut)
 def get_ledger(_: OpsUser) -> LedgerOut:
     with DB.tx() as s:
-        services.sync(s, get_broker(), now())
+        services.sync(s, get_broker(s), now())
         balances = []
         for account in s.accounts.values():
             for (acct, unit), amount in sorted(ledger.balances(s, account.id).items()):

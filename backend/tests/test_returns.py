@@ -28,6 +28,6 @@ def test_seeded_october_statement(seeded):
     s, _ = seeded
     [v1] = returns.versions(s, "A-1", "2026-10")
     assert v1.return_ratio == D("0.02061947")
-    assert v1.inputs["net_flows"] == D("12000.00")
+    assert v1.inputs["net_flows"] == "12000.00"
     assert [f["weight"] for f in v1.inputs["flows"]] == ["26/31", "9/31"]
     assert v1.first_viewed_at is not None

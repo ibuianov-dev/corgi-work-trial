@@ -8,9 +8,11 @@
   Nov 17  custodian reports a BND dividend: ex-date Oct 30, paid Nov 5 → waits for ops review
 
 Nothing here writes ledger rows directly: every number comes out of the ledger + returns engine.
+
+  uv run python -m backend.seed      # wipe the database and re-seed
 """
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from argon2 import PasswordHasher
@@ -25,6 +27,7 @@ from backend.services import invest
 from backend.store import Store
 
 DEMO_PASSWORD = "demo1234"
+PRICE_SOURCE = "simulated:price_table"
 
 # Documented price table (simulated). Valuation uses the latest close on or before a date.
 PRICE_TABLE: list[tuple[str, date, str]] = [
@@ -38,7 +41,6 @@ PRICE_TABLE: list[tuple[str, date, str]] = [
     ("BND", date(2026, 11, 18), "73.50"),
     ("VXUS", date(2026, 11, 18), "64.50"),
 ]
-PRICE_SOURCE = "simulated:price_table"
 
 
 def at(text: str) -> datetime:
@@ -46,25 +48,34 @@ def at(text: str) -> datetime:
 
 
 def price_lookup(symbol: str, d: date) -> Decimal:
+    """The simulated market: what the fake custodian fills at."""
     rows = [(day, close) for sym, day, close in PRICE_TABLE if sym == symbol and day <= d]
     if not rows:
         raise ValueError(f"no price for {symbol} on or before {d}")
     return D(max(rows)[1])
 
 
-def build(settings: Settings) -> tuple[Store, FakeBroker]:
-    s = Store()
-    broker = FakeBroker(price_lookup, settings.sim_settle_seconds, settings.sim_fill_seconds)
+def make_broker(s: Store, settings: Settings) -> FakeBroker:
+    return FakeBroker(s, price_lookup, settings.sim_settle_seconds, settings.sim_fill_seconds)
+
+
+def seed(s: Store, settings: Settings) -> None:
+    """Populate an empty database."""
+    broker = make_broker(s, settings)
     ph = PasswordHasher()
 
-    s.prices = [Price(sym, day, D(close), PRICE_SOURCE) for sym, day, close in PRICE_TABLE]
-    s.users = {
-        "U-1": User("U-1", "customer@corgi.demo", "Alex Rivera", "customer", ph.hash(DEMO_PASSWORD)),
-        "U-2": User("U-2", "ops@corgi.demo", "Sam Ortiz", "ops", ph.hash(DEMO_PASSWORD)),
-    }
-    bank = BankLink("First Platypus Bank", "Plaid Checking", "0000", "simulated:plaid")
-    account = Account("A-1", "U-1", "brk_demo_0001", "active", bank)
-    s.accounts = {account.id: account}
+    for sym, day, close in PRICE_TABLE:
+        s.add(Price(sym, day, D(close), PRICE_SOURCE))
+    s.users["U-1"] = User("U-1", "customer@corgi.demo", "Alex Rivera", "customer", ph.hash(DEMO_PASSWORD))
+    s.users["U-2"] = User("U-2", "ops@corgi.demo", "Sam Ortiz", "ops", ph.hash(DEMO_PASSWORD))
+    s.accounts["A-1"] = Account("A-1", "U-1", "brk_demo_0001", "active")
+    s.add(
+        BankLink(
+            "BL-1", "A-1", "First Platypus Bank", "Plaid Checking", "0000", "simulated:plaid", at("2026-10-01T12:00:00")
+        )
+    )
+    account = s.accounts["A-1"]
+    s.session.refresh(account)  # load the bank relationship
 
     def deposit(amount: str, initiated: str, settles: str) -> None:
         resp = broker.create_transfer(account.broker_account_id, D(amount), at(initiated), at(settles))
@@ -107,18 +118,10 @@ def build(settings: Settings) -> tuple[Store, FakeBroker]:
         reported_at=at("2026-11-17T09:00:00"),
     )
     poll("2026-11-17T09:00:03")
-    return s, broker
 
 
-def _check(s: Store) -> None:  # pragma: no cover - manual sanity check
-    v = returns.versions(s, "A-1", "2026-10")[0]
-    print("October v1 return:", v.return_ratio, "EMV:", v.inputs["emv"])
+if __name__ == "__main__":
+    from backend.runtime import reset
 
-
-if __name__ == "__main__":  # uv run python -m backend.seed
-    from backend.config import get_settings
-
-    store, _ = build(get_settings())
-    _check(store)
-    print("events:", [(e.id, e.type, e.status, e.deliveries) for e in store.events.values()])
-    print("now - cursor:", datetime.now(UTC) - store.sync_cursor["A-1"] > timedelta(0))
+    reset()
+    print("Database wiped and re-seeded.")

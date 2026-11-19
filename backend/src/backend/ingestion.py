@@ -22,9 +22,8 @@ HANDLERS: dict[str, Handler] = {
 
 def ingest(s: Store, n: NormalizedEvent, now: datetime) -> tuple[ExternalEvent, bool]:
     """Returns (event, created). A repeat delivery is counted but has no other effect."""
-    existing_id = s.event_keys.get((n.source, n.external_id))
-    if existing_id:
-        existing = s.events[existing_id]
+    existing = s.event_by_key(n.source, n.external_id)
+    if existing:
         existing.deliveries += 1
         return existing, False
 
@@ -39,8 +38,7 @@ def ingest(s: Store, n: NormalizedEvent, now: datetime) -> tuple[ExternalEvent, 
         occurred_at=n.occurred_at,
         received_at=now,
     )
-    s.events[ev.id] = ev
-    s.event_keys[(n.source, n.external_id)] = ev.id
+    s.events[ev.id] = ev  # UNIQUE(source, external_id) backs this up in the database
     handler = HANDLERS.get(n.type)
     if handler is None:
         ev.status = "pending_review"
@@ -51,7 +49,7 @@ def ingest(s: Store, n: NormalizedEvent, now: datetime) -> tuple[ExternalEvent, 
 
 def poll_custodian(s: Store, broker: FakeBroker, account: Account, now: datetime) -> int:
     """Pull new custodian activity since the last poll and ingest it. Returns # new events."""
-    activities = broker.activities(account.broker_account_id, now, after=s.sync_cursor.get(account.id))
+    activities = broker.activities(account.broker_account_id, now, after=s.cursor(account.id))
     created = sum(ingest(s, to_event(a, account.id), now)[1] for a in activities)
-    s.sync_cursor[account.id] = now
+    s.set_cursor(account.id, now)
     return created

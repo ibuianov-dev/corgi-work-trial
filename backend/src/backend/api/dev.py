@@ -24,9 +24,9 @@ def report_dividend(body: DividendReportIn, _: OpsUser) -> EventOut:
     """Make the simulated custodian report a dividend (e.g. a late one for a closed month)."""
     if body.pay_date < body.ex_date:
         raise ApiError(422, "invalid_dates", "Pay date must be on or after the ex-date.")
-    broker = get_broker()
     with DB.tx() as s:
         t = now()
+        broker = get_broker(s)
         account = next(iter(s.accounts.values()))
         broker.report_dividend(
             account.broker_account_id, body.symbol.upper(), body.ex_date, body.pay_date, D(body.rate_per_share), t
