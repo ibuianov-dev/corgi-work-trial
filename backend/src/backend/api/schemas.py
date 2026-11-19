@@ -32,6 +32,11 @@ class ReasonIn(Schema):
     reason: str
 
 
+class ResolveIn(Schema):
+    action: Literal["apply", "accept_custodian", "dismiss"]
+    reason: str
+
+
 class DividendReportIn(Schema):
     symbol: str
     ex_date: date
@@ -238,6 +243,8 @@ class EventOut(Schema):
     deliveries: int
     journal_ids: list[str]
     payload: dict[str, str]
+    actions: list[str] = []  # what ops can do while it waits for review
+    review_note: str | None = None  # why it's waiting, in plain words
 
 
 class StatementChangeOut(Schema):
@@ -251,7 +258,7 @@ class StatementChangeOut(Schema):
 class CorrectionOut(Schema):
     id: str
     type: str
-    event_id: str
+    event_id: str | None  # None for a journal reversal started from the ledger
     created_by: str
     created_at: datetime
     reason: str
@@ -268,6 +275,8 @@ class ReconItemOut(Schema):
     difference: Dec
     status: str
     note: str | None = None
+    event_id: str | None = None  # the event waiting for review that explains this line
+    importable: bool = False  # custodian activity we never received: ops can pull it in for review
 
 
 class ReconciliationOut(Schema):
@@ -291,6 +300,8 @@ class JournalOut(Schema):
     created_by: str
     reason: str | None
     reverses_journal_id: str | None
+    reversed_by: str | None = None
+    reversible: bool = False
     zero_sum: bool
     entries: list[EntryOut]
 

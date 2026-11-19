@@ -41,7 +41,9 @@ uv run ruff check src tests migrations && uv run ruff format src tests migration
   Alpaca ACH relationship (Alpaca allows one, so linking replaces it). Alpaca approves it
   asynchronously and checks the bank owner's name against the account holder; while pending the
   bank shows as pending, and on rejection the app falls back to Alpaca's test bank by itself.
-  `FUNDING_MODE=alpaca_direct` skips the processor token entirely.
+  `FUNDING_MODE=alpaca_direct` skips the processor token entirely. Plaid **webhooks** (`/api/webhooks/plaid`,
+  signature-verified, needs `PLAID_WEBHOOK_URL`) report a broken or revoked bank login; deposits from that
+  bank pause and the customer gets a Reconnect button. See `AGENTS.md` → Webhooks.
 - **One-time Alpaca setup:** `uv run python -m backend.integrations.alpaca_setup` opens the demo
   customer's sandbox account (fictional data), links Alpaca's test bank and prints
   `ALPACA_ACCOUNT_ID` for `.env` / Vercel. Then reset the demo data.
@@ -52,8 +54,8 @@ uv run ruff check src tests migrations && uv run ruff format src tests migration
 
 ## Idempotency
 
-Deposits, investments and applying a correction require an `Idempotency-Key` header (one per
-user action). The key, a hash of the request and the response are stored in the same
+Deposits, investments, resolving an event and reversing a journal require an `Idempotency-Key`
+header (one per user action). The key, a hash of the request and the response are stored in the same
 transaction as the money movement, under the account lock: a retry replays the stored response,
 the same key for a different request is rejected (422), and concurrent duplicates serialize and
 replay. For orders the key also becomes Alpaca's `client_order_id`; if Alpaca already has it
@@ -99,9 +101,10 @@ src/backend/
   auth.py            argon2, JWT cookie, role guards
   ingestion.py       normalize → dedupe (source, external_id) → dispatch; custodian polling
   services.py        use cases called by routes (the only callers of integrations, with ingestion)
-  domain/            pure logic: ledger, valuation, returns, funding, orders, dividends, reconciliation
+  domain/            pure logic: ledger, valuation, returns, funding, orders, dividends, reconciliation,
+                     corrections (resolve events, reverse journals)
   integrations/      alpaca (live), plaid (live), alpaca_setup, fake_broker (simulated), custodian
-  api/               routes + schemas (mirror frontend/src/api/types.ts)
+  api/               routes + schemas (mirror frontend/src/api/types.ts); webhooks.py = Plaid receiver
   seed.py, runtime.py
 migrations/          Alembic (runs over DATABASE_URL_DIRECT)
 ```
@@ -116,7 +119,8 @@ migrations/          Alembic (runs over DATABASE_URL_DIRECT)
 | customer | POST | `/api/plaid/link-token` (`{"update": true}` = reconnect), `/api/plaid/exchange` (`{"public_token": "...", "account_id": "..."}`), `/api/plaid/reconnected` |
 | Plaid | POST | `/api/webhooks/plaid` (no cookie; `Plaid-Verification` signature) |
 | ops | GET | `/api/ops/events`, `/api/ops/corrections`, `/api/ops/reconciliation`, `/api/ops/ledger`, `/api/ops/integration-log` |
-| ops | POST | `/api/ops/events/{id}/apply` (`{"reason": "..."}`, header `Idempotency-Key` required) |
-| dev | POST | `/api/dev/reset` · `/api/dev/custodian/dividends` (ops; simulate a dividend report) · `/api/dev/plaid/webhook` (ops; ask the Plaid sandbox to send a webhook) |
+| ops | POST | `/api/ops/events/{id}/resolve` (`{"action": "apply" \| "accept_custodian" \| "dismiss", "reason": "..."}`) · `/api/ops/events/{id}/apply` (same as action `apply`) · `/api/ops/journals/{id}/reverse` (`{"reason": "..."}`); all need an `Idempotency-Key` header |
+| ops | POST | `/api/ops/custodian/dividends` (play the custodian: report a dividend) · `/api/ops/reconciliation/{activity_id}/import` (pull an Alpaca activity we never received into review) |
+| dev | POST | `/api/dev/reset` (ops) · `/api/dev/plaid/webhook` (ops; ask the Plaid sandbox to send a webhook). Only with `ENABLE_DEV_ROUTES` |
 
 Demo logins: `customer@corgi.demo` / `demo1234`, `ops@corgi.demo` / `demo1234`.

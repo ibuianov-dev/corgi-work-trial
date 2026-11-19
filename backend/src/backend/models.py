@@ -190,7 +190,7 @@ class ExternalEvent(Base):
     journal_ids: Mapped[list[str]] = mapped_column(ARRAY(String(32)), default_factory=list)
     __table_args__ = (
         UniqueConstraint("source", "external_id", name="uq_events_source_external_id"),  # dedupe
-        CheckConstraint("status in ('received', 'processed', 'pending_review')", name="ck_events_status"),
+        CheckConstraint("status in ('received', 'processed', 'pending_review', 'dismissed')", name="ck_events_status"),
     )
 
 
@@ -266,11 +266,12 @@ class Correction(Base):
     __tablename__ = "corrections"
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
-    type: Mapped[str] = mapped_column(String(32))
-    event_id: Mapped[str] = mapped_column(ForeignKey("external_events.id"))
+    type: Mapped[str] = mapped_column(String(32))  # late_dividend | accepted_* | dismissed | reversal
     created_by: Mapped[str] = mapped_column(String(254))
     created_at: Mapped[dt.datetime] = mapped_column(TS)
     reason: Mapped[str] = mapped_column(Text)
+    # The external event it resolves; None for a journal reversal started from the ledger.
+    event_id: Mapped[str | None] = mapped_column(ForeignKey("external_events.id"), default=None)
     journal_ids: Mapped[list[str]] = mapped_column(ARRAY(String(32)), default_factory=list)
     statement_changes: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default_factory=list)
     __table_args__ = (CheckConstraint("length(trim(reason)) > 0", name="ck_corrections_reason"),)

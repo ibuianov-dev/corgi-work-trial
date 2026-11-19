@@ -28,6 +28,15 @@ def test_ops_cannot_use_customer_routes(client):
     assert client.get("/api/portfolio").status_code == 403
 
 
+def test_customer_cannot_reset_or_play_the_custodian(client):
+    """Reset wipes the database and empties the live Alpaca account: ops only."""
+    login(client, "customer")
+    assert client.post("/api/dev/reset").status_code == 403
+    report = {"symbol": "VTI", "ex_date": "2026-10-28", "pay_date": "2026-11-02", "rate_per_share": "0.85"}
+    assert client.post("/api/ops/custodian/dividends", json=report).status_code == 403
+    assert client.get("/api/statements").status_code == 200  # nothing was wiped
+
+
 def test_cookie_is_httponly(client):
     r = client.post("/api/auth/login", json={"email": "customer@corgi.demo", "password": "demo1234"})
     assert "httponly" in r.headers["set-cookie"].lower()
@@ -59,7 +68,7 @@ def test_full_scenario_over_http(client):
 def test_ops_can_introduce_a_late_dividend_once(client):
     login(client, "ops")
     report = {"symbol": "BND", "ex_date": "2026-10-30", "pay_date": "2026-11-05", "rate_per_share": "0.205"}
-    r = client.post("/api/dev/custodian/dividends", json=report)
+    r = client.post("/api/ops/custodian/dividends", json=report)
     assert r.status_code == 409 and r.json()["error"]["code"] == "already_reported"  # seeded report exists
 
     bad = [
@@ -69,10 +78,10 @@ def test_ops_can_introduce_a_late_dividend_once(client):
         ({**report, "ex_date": "2099-01-01", "pay_date": "2099-01-02"}, "future_ex_date"),
     ]
     for body, code in bad:
-        r = client.post("/api/dev/custodian/dividends", json=body)
+        r = client.post("/api/ops/custodian/dividends", json=body)
         assert r.status_code == 422 and r.json()["error"]["code"] == code, body
 
-    r = client.post("/api/dev/custodian/dividends", json={**report, "symbol": "VTI", "rate_per_share": "0.85"})
+    r = client.post("/api/ops/custodian/dividends", json={**report, "symbol": "VTI", "rate_per_share": "0.85"})
     assert r.status_code == 201 and r.json()["status"] == "pending_review"  # October is frozen → needs review
     assert r.json()["payload"]["amount"] == "21.21"  # 24.954212454 sh × $0.85
 

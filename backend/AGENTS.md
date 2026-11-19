@@ -38,7 +38,7 @@ backend/
     runtime.py                wiring: clients, integration_log writer, demo reset and seeding
     seed.py                   reproducible demo story, replayed through the real code paths
     domain/                   pure logic (no HTTP, no SDKs): ledger, valuation, returns,
-                              funding, orders, dividends, reconciliation
+                              funding, orders, dividends, reconciliation, corrections
     integrations/
       alpaca.py               Broker API client; Alpaca JSON → NormalizedEvent
       plaid.py                Plaid client: Link, balance, processor token;
@@ -50,9 +50,10 @@ backend/
       auth_routes.py          /api/auth/login, /api/auth/logout, /api/me
       customer.py             /api/portfolio, orders, transactions, statements, deposits, invest
       banking.py              /api/plaid/link-token, /api/plaid/exchange, /api/bank/simulated
-      ops.py                  /api/ops/* events (+ apply), corrections, reconciliation,
-                              ledger, integration-log, statements
-      dev.py                  /api/dev/* reset, simulated dividend report, fire a sandbox Plaid
+      ops.py                  /api/ops/* events (+ resolve / apply), journals/{id}/reverse,
+                              corrections, reconciliation (+ import), ledger, integration-log,
+                              statements, custodian/dividends (ops plays the custodian)
+      dev.py                  /api/dev/* reset (ops), fire a sandbox Plaid
                               webhook; only with ENABLE_DEV_ROUTES
       webhooks.py             POST /api/webhooks/plaid: no cookie, signature-verified
       schemas.py              request/response bodies; mirrors frontend/src/api/types.ts
@@ -182,7 +183,10 @@ R = (EMV − BMV − CF) / (BMV + Σ wᵢ · CFᵢ)
 - `prices` (symbol, date, close, source): documented, fixed for the trial
 - `statements` (account_id, period, version, figures + inputs snapshot, computed_at,
   first_viewed_at, supersedes_id, correction_id). Immutable; a revision is a new row.
-- `corrections` (id, type, source_event_id, created_by, reason, created_at)
+- `corrections` (id, type, event_id, created_by, reason, created_at, journal_ids, statement_changes).
+  Types: `late_dividend`, `dividend_custodian_amount`, `accepted_deposit(_amount)`, `dismissed`,
+  `reversal` (no event: started from the ledger). Logic in `domain/corrections.py`; every
+  correction needs a reason and re-versions the frozen months it touches
 - Reconciliation: computed on demand first. *Cut list:* persisted `reconciliation_runs` /
   `reconciliation_items`.
 - Audit: corrections and journals already record who, when, and why. *Cut list:* a
@@ -212,8 +216,10 @@ R = (EMV − BMV − CF) / (BMV + Σ wᵢ · CFᵢ)
    version linked to the previous one, the event, the correction, and the ops user.
 6. **Reconciliation:** pull Alpaca positions/activities → compare with `customer_cash` and
    `customer_holdings` per ticker, and transactions by external id → items: matched /
-   missing_in_ledger / missing_at_custodian / amount_mismatch. Resolving an item produces a
-   correction, never a silent edit.
+   missing_in_ledger / missing_at_custodian / amount_mismatch. Each missing line links to the
+   event that explains it; an Alpaca activity we never received can be imported as an event.
+   Resolving it (apply, accept the custodian's figures, or dismiss) or reversing a journal
+   produces a correction, never a silent edit.
 7. **Bank connection (Plaid webhooks):** Plaid reports a problem with the item → verified
    webhook → event recorded → item re-read → bank connection status set → the customer
    sees "Reconnect your bank" and Plaid deposits are refused until Link update mode repairs
@@ -254,8 +260,9 @@ deposit's balance check fails.
 
 - **Receiver:** `POST /api/webhooks/plaid` (`api/webhooks.py`). No cookie and no
   `require_role`: the signature is the authentication. The URL comes from
-  `PLAID_WEBHOOK_URL` and is passed as `webhook` in `/link/token/create`. Items linked
-  before it was set get it through `/item/webhook/update`.
+  `PLAID_WEBHOOK_URL` and is passed as `webhook` in `/link/token/create`. A bank linked
+  before it was set has no webhook: link it again (`/item/webhook/update` would also work, but
+  isn't wired up).
 - **Verify before parsing** (in `integrations/plaid.py`): the `Plaid-Verification` header
   is a JWT. Require `alg = ES256`. Fetch the key for its `kid` with
   `/webhook_verification_key/get`, cache keys by `kid`, and skip keys whose `expired_at`
@@ -354,6 +361,8 @@ strings, Alpaca account ids, dev and simulation switches).
    event. The same delivery twice → one event with `deliveries = 2`. Out-of-order deliveries
    (`LOGIN_REPAIRED` before `ERROR`) end in Plaid's current state. A `needs_reconnect` bank
    refuses deposits. Sign test JWTs with a P-256 key that the fake Plaid serves.
+9. Corrections: each resolve action and a reversal need a reason, post only new journals,
+   re-version frozen months, and can't run twice; a disputed dividend never breaks the sync.
 
 Use Decimal literals in tests. No network in unit tests; fake the integration clients.
 

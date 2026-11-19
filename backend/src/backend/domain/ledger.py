@@ -88,8 +88,11 @@ def post_journal(
     return journal
 
 
-def reverse_journal(s: Store, journal_id: str, *, by: str, reason: str, now: datetime) -> Journal:
-    """Undo a wrong journal by appending its negation. The original row is never touched."""
+def reverse_journal(
+    s: Store, journal_id: str, *, by: str, reason: str, now: datetime, origin_id: str | None = None
+) -> Journal:
+    """Undo a wrong journal by appending its negation. The original row is never touched.
+    `origin_id`: the correction that ordered it (defaults to the reversed journal)."""
     original = s.journals[journal_id]
     if any(j.reverses_journal_id == journal_id for j in s.journals.values()):
         raise ApiError(409, "already_reversed", f"{journal_id} was already reversed.")
@@ -100,7 +103,7 @@ def reverse_journal(s: Store, journal_id: str, *, by: str, reason: str, now: dat
         effective_date=original.effective_date,
         posted_at=now,
         origin_type="correction",
-        origin_id=journal_id,
+        origin_id=origin_id or journal_id,
         created_by=by,
         memo=f"Reversal of {journal_id}",
         entries=[(e.account, e.unit, -e.amount) for e in original.entries],

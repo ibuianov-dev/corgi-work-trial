@@ -333,6 +333,30 @@ def invest(
     return placed
 
 
+def import_custodian_activity(
+    s: Store, c: Custodians, account: Account, activity_id: str, now: datetime
+) -> ExternalEvent:
+    """A custodian activity we never got an event for (we only poll what we're waiting on, so a
+    deposit Alpaca accepted right before we crashed is never polled). Fetch it, normalize it and
+    ingest it like any polled event; it lands in review because nothing of ours matches it."""
+    s.lock_account(account.id)
+    client = c.at_alpaca(account)
+    if client is None:
+        raise ApiError(
+            409, "custodian_not_live", "Only Alpaca activity can be imported; the simulated feed is complete."
+        )
+    aid = account.broker_account_id
+    n = None
+    if t := next((t for t in client.list_transfers(aid) if t.get("id") == activity_id), None):
+        n = alpaca.transfer_event(t, account.id)
+    elif o := next((o for o in client.list_orders(aid) if o.get("id") == activity_id), None):
+        n = alpaca.order_event(o, account.id)
+    if n is None:
+        raise ApiError(404, "activity_not_found", f"Alpaca has no completed activity {activity_id} for this account.")
+    ev, _ = ingest(s, n, now)
+    return ev
+
+
 _LABELS = {"CSD": "Deposit", "FILL": "Buy", "DIV": "Dividend"}
 
 
