@@ -1,5 +1,5 @@
 import copy
-from datetime import timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal as D
 
 import pytest
@@ -111,3 +111,15 @@ def test_reconciliation_flags_then_clears_the_dividend(seeded):
     report = next(e for e in s.events.values() if e.type == "dividend.reported")
     dividends.apply_reported_dividend(s, report.id, actor="ops@corgi.demo", reason="Late", now=NOW)
     assert all(i.status == "matched" for i in services.reconcile(s, broker, account, NOW))
+
+
+def test_evening_pacific_deposit_is_dated_on_the_us_business_day(seeded):
+    """8pm Pacific on Nov 18 is already Nov 19 in UTC, but it's a Nov 18 business event."""
+    s, broker = seeded
+    evening_pt = datetime(2026, 11, 19, 4, 0, tzinfo=UTC)  # Nov 18, 8pm PT / 11pm ET
+    t = services.deposit(s, broker, s.accounts["A-1"], D("100.00"), evening_pt)
+    assert t.available_from == date(2026, 11, 18)
+
+    services.sync(s, broker, evening_pt + timedelta(minutes=1))
+    settled = next(e for e in s.events.values() if e.payload.get("transfer_id") == t.external_id)
+    assert s.journals[settled.journal_ids[0]].effective_date == date(2026, 11, 18)

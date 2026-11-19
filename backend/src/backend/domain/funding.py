@@ -3,6 +3,7 @@
 from datetime import datetime
 from decimal import Decimal
 
+from backend.clock import business_date
 from backend.domain import ledger
 from backend.errors import ApiError
 from backend.models import ExternalEvent, Transfer
@@ -36,7 +37,7 @@ def record_transfer(
         amount=amount,
         status="pending",
         initiated_at=initiated_at,
-        available_from=expected_settlement.date(),
+        available_from=business_date(expected_settlement),
         source=source,
     )
     s.transfers[t.id] = t
@@ -57,7 +58,7 @@ def on_transfer_settled(s: Store, ev: ExternalEvent, now: datetime) -> None:
         s,
         account_id=t.account_id,
         kind=DEPOSIT_SETTLED,
-        effective_date=ev.occurred_at.date(),
+        effective_date=business_date(ev.occurred_at),
         posted_at=now,
         origin_type="external_event",
         origin_id=ev.id,

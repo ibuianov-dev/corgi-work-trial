@@ -13,6 +13,7 @@ from backend.api.schemas import (
     TransferOut,
 )
 from backend.auth import CustomerUser, own_account
+from backend.clock import business_date
 from backend.domain import ledger, orders, returns
 from backend.domain.valuation import price_on, value_account
 from backend.money import ZERO, parse_amount
@@ -28,7 +29,7 @@ def get_portfolio(user: CustomerUser) -> PortfolioOut:
         t = now()
         services.sync(s, get_broker(s), t)
         account = own_account(s, user)
-        today = t.date()
+        today = business_date(t)
         v = value_account(s, account.id, today)
         contributions = ledger.contributions(s, account.id, today)
         held = {h.symbol: h for h in v.holdings}

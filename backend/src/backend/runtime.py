@@ -1,15 +1,10 @@
 """Process-wide helpers: the clock, the custodian client, seeding."""
 
-from datetime import UTC, datetime
-
+from backend.clock import now  # noqa: F401  (re-exported for routes)
 from backend.config import get_settings
 from backend.integrations.fake_broker import FakeBroker
 from backend.seed import make_broker, seed
 from backend.store import DB, Store
-
-
-def now() -> datetime:
-    return datetime.now(UTC)
 
 
 def get_broker(s: Store) -> FakeBroker:

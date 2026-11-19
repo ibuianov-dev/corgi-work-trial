@@ -1,6 +1,7 @@
 """Domain records → response schemas, for views that need more than one record."""
 
 from backend.api.schemas import CorrectionRefOut, StatementOut, StatementVersionOut, TransactionOut
+from backend.clock import business_date
 from backend.domain import funding, ledger, orders, returns
 from backend.domain.valuation import DIVIDEND_EX, DIVIDEND_PAID
 from backend.models import Account, Journal, StatementVersion
@@ -49,7 +50,7 @@ def transactions_out(s: Store, account: Account) -> list[TransactionOut]:
             rows.append(
                 TransactionOut(
                     id=t.id,
-                    date=t.initiated_at.date(),
+                    date=business_date(t.initiated_at),
                     kind="deposit",
                     description=f"Deposit from {account.bank.account_name} ••{account.bank.mask}",
                     amount=t.amount,

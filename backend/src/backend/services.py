@@ -1,8 +1,9 @@
 """Use cases called by routes: the only place (with ingestion) that talks to integrations."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
+from backend.clock import business_date
 from backend.domain import funding, orders, reconciliation
 from backend.domain.reconciliation import CustodianActivity
 from backend.ingestion import poll_custodian
@@ -43,12 +44,16 @@ def invest(s: Store, broker: FakeBroker, account: Account, amount: Decimal, now:
 _LABELS = {"CSD": "Deposit", "FILL": "Buy", "DIV": "Dividend"}
 
 
+def _activity_label(kind: str, symbol: str | None, day: date, amount: Decimal) -> str:
+    return f"{_LABELS[kind]}{' ' + symbol if symbol else ''} {day} (${fmt(abs(amount))})"
+
+
 def reconcile(s: Store, broker: FakeBroker, account: Account, now: datetime) -> list[reconciliation.Item]:
     snap = broker.account_snapshot(account.broker_account_id, now)
     acts = [
         CustodianActivity(
             a.id,
-            f"{_LABELS[a.type]}{' ' + a.symbol if a.symbol else ''} {a.occurred_at.date()} (${fmt(abs(a.net_amount))})",
+            _activity_label(a.type, a.symbol, business_date(a.occurred_at), a.net_amount),
             a.net_amount,
         )
         for a in broker.activities(account.broker_account_id, now)
@@ -56,7 +61,7 @@ def reconcile(s: Store, broker: FakeBroker, account: Account, now: datetime) -> 
     return reconciliation.reconcile(
         s,
         account.id,
-        as_of=now.date(),
+        as_of=business_date(now),
         custodian_cash=snap["cash"],
         custodian_positions=snap["positions"],
         custodian_activities=acts,

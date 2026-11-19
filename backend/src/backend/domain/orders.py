@@ -3,6 +3,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
+from backend.clock import business_date
 from backend.domain import ledger
 from backend.errors import ApiError
 from backend.models import OPEN_ORDER_STATUSES, ExternalEvent, Order
@@ -76,7 +77,7 @@ def on_order_filled(s: Store, ev: ExternalEvent, now: datetime) -> None:
         s,
         account_id=o.account_id,
         kind=BUY_FILL,
-        effective_date=ev.occurred_at.date(),
+        effective_date=business_date(ev.occurred_at),
         posted_at=now,
         origin_type="order_fill",
         origin_id=o.id,

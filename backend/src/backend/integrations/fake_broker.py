@@ -10,11 +10,12 @@ event type happens here, at the boundary (`to_event`).
 """
 
 from collections.abc import Callable
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
 
+from backend.clock import business_date, start_of_business_day
 from backend.models import NormalizedEvent, SimActivity, SimPending
 from backend.money import ZERO, fmt, round_cash, round_qty
 from backend.store import Store
@@ -70,7 +71,7 @@ class FakeBroker:
             id=self._id("div"),
             broker_account_id=account_id,
             type="DIV",
-            occurred_at=datetime.combine(pay_date, datetime.min.time(), tzinfo=UTC),
+            occurred_at=start_of_business_day(pay_date),
             visible_at=reported_at,
             net_amount=round_cash(entitled * per_share),
             symbol=symbol,
@@ -94,7 +95,7 @@ class FakeBroker:
                 )
             else:
                 assert p.symbol is not None
-                price = self._price_on(p.symbol, p.due_at.date())
+                price = self._price_on(p.symbol, business_date(p.due_at))
                 act = SimActivity(
                     self._id("act"),
                     p.broker_account_id,
@@ -125,7 +126,7 @@ class FakeBroker:
             (
                 a.qty or ZERO
                 for a in self._all(account_id)
-                if a.type == "FILL" and a.symbol == symbol and a.occurred_at.date() < before
+                if a.type == "FILL" and a.symbol == symbol and business_date(a.occurred_at) < before
             ),
             ZERO,
         )
