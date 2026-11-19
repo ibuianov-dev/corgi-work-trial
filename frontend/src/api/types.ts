@@ -19,6 +19,7 @@ export interface BankLink {
   account_name: string
   mask: string
   source: string
+  funding: "plaid_processor" | "plaid_processor_pending" | "alpaca_test_bank" | "simulated"
 }
 
 export type TransferStatus = "pending" | "settled" | "failed"

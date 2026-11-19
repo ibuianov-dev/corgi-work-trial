@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from backend.api import auth_routes, customer, dev, ops
+from backend.api import auth_routes, banking, customer, dev, ops
 from backend.config import get_settings
 from backend.errors import install_error_handlers
 from backend.runtime import ensure_seeded
@@ -27,6 +27,7 @@ def create_app() -> FastAPI:
 
     app.include_router(auth_routes.router)
     app.include_router(customer.router)
+    app.include_router(banking.router)
     app.include_router(ops.router)
     if settings.enable_dev_routes:
         app.include_router(dev.router)

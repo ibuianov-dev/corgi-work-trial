@@ -25,6 +25,13 @@ class Settings(BaseSettings):
     alpaca_base_url: str = "https://broker-api.sandbox.alpaca.markets"
     alpaca_account_id: str = ""  # the demo customer's Alpaca account (created by alpaca_setup)
 
+    # Plaid (sandbox only): bank linking + balance check before each deposit. FUNDING_MODE picks
+    # how the linked bank funds Alpaca: a Plaid processor token, or Alpaca's own test bank.
+    plaid_client_id: str = ""
+    plaid_secret: str = ""
+    plaid_env: Literal["sandbox"] = "sandbox"
+    funding_mode: Literal["plaid_processor", "alpaca_direct"] = "plaid_processor"
+
     # Simulated custodian: seeded history, dividends, and everything when Alpaca is off.
     enable_dev_routes: bool = True
     sim_settle_seconds: int = 30  # how long a new deposit takes to settle at the fake custodian
@@ -33,6 +40,10 @@ class Settings(BaseSettings):
     @property
     def alpaca_enabled(self) -> bool:
         return bool(self.alpaca_api_key and self.alpaca_api_secret and self.alpaca_account_id)
+
+    @property
+    def plaid_enabled(self) -> bool:
+        return bool(self.plaid_client_id and self.plaid_secret)
 
     @model_validator(mode="after")
     def _sandbox_only(self) -> Self:

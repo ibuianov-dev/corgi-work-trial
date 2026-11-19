@@ -2,6 +2,7 @@
 // so the HttpOnly auth cookie stays first-party. The browser sends it; we never touch it.
 
 import type {
+  BankLink,
   Correction,
   ExternalEvent,
   IntegrationLogEntry,
@@ -59,6 +60,9 @@ export const api = {
   statements: () => get<Statement[]>("/statements"),
   deposit: (amount: string) => post<Transfer>("/deposits", { amount }),
   invest: (amount: string) => post<Order[]>("/invest", { amount }),
+  createLinkToken: () => post<{ link_token: string; expiration: string }>("/plaid/link-token"),
+  linkBank: (publicToken: string, accountId: string) =>
+    post<BankLink>("/plaid/exchange", { public_token: publicToken, account_id: accountId }),
 
   events: () => get<ExternalEvent[]>("/ops/events"),
   corrections: () => get<Correction[]>("/ops/corrections"),

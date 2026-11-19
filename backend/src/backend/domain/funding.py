@@ -19,6 +19,14 @@ def validate_deposit(amount: Decimal) -> None:
         raise ApiError(422, "deposit_too_large", "Deposits are limited to $50,000.00 in this demo.")
 
 
+def check_bank_balance(amount: Decimal, available: Decimal | None) -> None:
+    """The bank's real-time available balance (from Plaid) must cover the deposit."""
+    if available is not None and amount > available:
+        raise ApiError(
+            422, "insufficient_bank_funds", f"Your bank shows ${available:,.2f} available, less than this deposit."
+        )
+
+
 def record_transfer(
     s: Store,
     *,

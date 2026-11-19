@@ -107,6 +107,9 @@ class AlpacaClient:
     def create_ach_relationship(self, account_id: str, payload: dict) -> dict:
         return self._call("POST", f"/v1/accounts/{account_id}/ach_relationships", json=payload)
 
+    def delete_ach_relationship(self, account_id: str, relationship_id: str) -> None:
+        self._call("DELETE", f"/v1/accounts/{account_id}/ach_relationships/{relationship_id}")
+
     def list_ach_relationships(self, account_id: str) -> list[dict]:
         return self._call("GET", f"/v1/accounts/{account_id}/ach_relationships")
 
@@ -162,6 +165,18 @@ class AlpacaClient:
 
     def positions(self, account_id: str) -> list[dict]:
         return self._call("GET", f"/v1/trading/accounts/{account_id}/positions")
+
+
+# Alpaca's documented sandbox test bank: the funding fallback when Plaid isn't used.
+TEST_BANK = {
+    "account_owner_name": "Alex Rivera",
+    "bank_account_type": "CHECKING",
+    "bank_account_number": "32131231abc",
+    "bank_routing_number": "123103716",
+    "nickname": "Demo Checking",
+}
+
+LIVE_RELATIONSHIP = {"QUEUED", "PENDING", "APPROVED", "SUBMITTED"}  # Alpaca allows one of these per account
 
 
 # ---- mapping to our events --------------------------------------------------------------

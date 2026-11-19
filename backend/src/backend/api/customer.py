@@ -4,6 +4,7 @@ from backend import services
 from backend.api.presenters import statement_out, transactions_out
 from backend.api.schemas import (
     AmountIn,
+    BankLinkOut,
     HoldingOut,
     LatestReturnOut,
     OrderOut,
@@ -17,7 +18,7 @@ from backend.clock import business_date
 from backend.domain import ledger, orders, returns
 from backend.domain.valuation import price_on, value_account
 from backend.money import ZERO, parse_amount
-from backend.runtime import get_custodians, now
+from backend.runtime import get_custodians, now, plaid_client
 from backend.store import DB
 
 router = APIRouter(prefix="/api", tags=["customer"])
@@ -74,7 +75,7 @@ def get_portfolio(user: CustomerUser) -> PortfolioOut:
             market_value=v.market_value,
             pending_deposits=[TransferOut.model_validate(p) for p in pending],
             holdings=holdings,
-            bank=account.bank,  # type: ignore[arg-type]
+            bank=BankLinkOut.model_validate(account.bank),  # declared fields only: tokens never leave
             latest_return=latest,
         )
 
@@ -115,7 +116,7 @@ def get_statements(user: CustomerUser) -> list[StatementOut]:
 def create_deposit(body: AmountIn, user: CustomerUser) -> TransferOut:
     amount = parse_amount(body.amount)
     with DB.tx() as s:
-        transfer = services.deposit(s, get_custodians(s), own_account(s, user), amount, now())
+        transfer = services.deposit(s, get_custodians(s), own_account(s, user), amount, now(), plaid_client())
         return TransferOut.model_validate(transfer)
 
 

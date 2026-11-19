@@ -24,7 +24,7 @@ uv run pytest
 uv run ruff check src tests migrations && uv run ruff format src tests migrations
 ```
 
-## Current stage: Postgres + live Alpaca sandbox
+## Current stage: Postgres + live Alpaca and Plaid sandboxes
 
 - **Storage:** Postgres on Supabase. `models.py` holds the tables (SQLAlchemy, mapped as
   dataclasses); `store.py` gives each request one session and one transaction that rolls back
@@ -36,6 +36,12 @@ uv run ruff check src tests migrations && uv run ruff format src tests migration
     Every call is written, sanitized, to `integration_log` (ops → Integrations → Export JSON).
   - **Simulated custodian** for what the sandbox can't do: the seeded October history and
     dividends. Also used for everything when Alpaca isn't configured (tests, offline dev).
+- **Plaid sandbox (live):** bank linking via Plaid Link (`/api/plaid/link-token`, `/api/plaid/exchange`),
+  a real-time balance check before every deposit, and a processor token that becomes the customer's
+  Alpaca ACH relationship (Alpaca allows one, so linking replaces it). Alpaca approves it
+  asynchronously and checks the bank owner's name against the account holder; while pending the
+  bank shows as pending, and on rejection the app falls back to Alpaca's test bank by itself.
+  `FUNDING_MODE=alpaca_direct` skips the processor token entirely.
 - **One-time Alpaca setup:** `uv run python -m backend.integrations.alpaca_setup` opens the demo
   customer's sandbox account (fictional data), links Alpaca's test bank and prints
   `ALPACA_ACCOUNT_ID` for `.env` / Vercel. Then reset the demo data.
@@ -43,6 +49,20 @@ uv run ruff check src tests migrations && uv run ruff format src tests migration
   Sandbox ACH deposits complete in about five minutes.
 - **Seed:** `seed.py` replays the demo story through the real code paths (no hand-written
   ledger rows). Resets keep `integration_log`.
+
+## Linking a bank in the demo (Plaid sandbox)
+
+Use a sandbox user whose owner name matches the Alpaca account holder, **Alex Rivera**:
+in Plaid Link pick any bank (e.g. First Platypus Bank), then sign in with username
+`user_custom` and paste this as the password:
+
+```json
+{"override_accounts":[{"type":"depository","subtype":"checking","starting_balance":25000,"meta":{"name":"Demo Checking"},"identity":{"names":["Alex Rivera"]}}]}
+```
+
+`user_good` / `pass_good` also works, but its owner isn't Alex Rivera, so Alpaca rejects it and
+deposits fall back to Alpaca's test bank; its checking account also only has $100 available, so
+the balance check blocks larger deposits.
 
 ## Layout
 
@@ -57,7 +77,7 @@ src/backend/
   ingestion.py       normalize → dedupe (source, external_id) → dispatch; custodian polling
   services.py        use cases called by routes (the only callers of integrations, with ingestion)
   domain/            pure logic: ledger, valuation, returns, funding, orders, dividends, reconciliation
-  integrations/      alpaca (live client + mapping), alpaca_setup, fake_broker (simulated), custodian
+  integrations/      alpaca (live), plaid (live), alpaca_setup, fake_broker (simulated), custodian
   api/               routes + schemas (mirror frontend/src/api/types.ts)
   seed.py, runtime.py
 migrations/          Alembic (runs over DATABASE_URL_DIRECT)
@@ -70,6 +90,7 @@ migrations/          Alembic (runs over DATABASE_URL_DIRECT)
 | any | POST | `/api/auth/login`, `/api/auth/logout` · GET `/api/me`, `/api/health` |
 | customer | GET | `/api/portfolio`, `/api/orders`, `/api/transactions`, `/api/statements` |
 | customer | POST | `/api/deposits`, `/api/invest` (`{"amount": "250.00"}`) |
+| customer | POST | `/api/plaid/link-token`, `/api/plaid/exchange` (`{"public_token": "...", "account_id": "..."}`) |
 | ops | GET | `/api/ops/events`, `/api/ops/corrections`, `/api/ops/reconciliation`, `/api/ops/ledger`, `/api/ops/integration-log` |
 | ops | POST | `/api/ops/events/{id}/apply` (`{"reason": "..."}`) |
 | dev | POST | `/api/dev/reset` · `/api/dev/custodian/dividends` (ops; simulate a dividend report) |

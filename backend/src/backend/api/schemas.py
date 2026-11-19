@@ -53,6 +53,17 @@ class BankLinkOut(Schema):
     account_name: str
     mask: str
     source: str
+    funding: str = "simulated"  # plaid_processor(_pending) | alpaca_test_bank | simulated
+
+
+class LinkTokenOut(Schema):
+    link_token: str
+    expiration: datetime
+
+
+class PlaidExchangeIn(Schema):
+    public_token: str
+    account_id: str | None = None  # from Link's metadata; defaults to the item's first checking account
 
 
 class TransferOut(Schema):

@@ -59,7 +59,7 @@ class User(Base):
 
 
 class BankLink(Base):
-    """Linked bank. Plaid ids are filled in once Plaid is live; raw tokens never go in logs."""
+    """The customer's linked bank (one per account; re-linking replaces it). Raw tokens never go in logs."""
 
     __tablename__ = "bank_links"
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
@@ -71,6 +71,12 @@ class BankLink(Base):
     created_at: Mapped[dt.datetime] = mapped_column(TS)
     plaid_item_id: Mapped[str | None] = mapped_column(String(128), default=None)
     plaid_account_id: Mapped[str | None] = mapped_column(String(128), default=None)
+    # Sandbox: stored as-is, never logged or sent to the browser. Production: encrypt at rest (KMS).
+    plaid_access_token: Mapped[str | None] = mapped_column(Text, default=None, repr=False)
+    broker_relationship_id: Mapped[str | None] = mapped_column(String(64), default=None)  # Alpaca ACH relationship
+    funding: Mapped[str] = mapped_column(
+        String(32), default="simulated"
+    )  # plaid_processor(_pending) | alpaca_test_bank | simulated
 
 
 class Account(Base):

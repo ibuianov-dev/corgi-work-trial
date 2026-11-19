@@ -15,8 +15,8 @@ if "supabase" in TEST_DB:
 # Environment beats .env, so nothing in the test run can reach the real database.
 os.environ["DATABASE_URL"] = TEST_DB
 os.environ["DATABASE_URL_DIRECT"] = TEST_DB
-# No network in tests: the real Alpaca sandbox is off; live behavior is tested with a fake transport.
-for _key in ("ALPACA_API_KEY", "ALPACA_API_SECRET", "ALPACA_ACCOUNT_ID"):
+# No network in tests: real Alpaca and Plaid are off; live behavior is tested with fake transports.
+for _key in ("ALPACA_API_KEY", "ALPACA_API_SECRET", "ALPACA_ACCOUNT_ID", "PLAID_CLIENT_ID", "PLAID_SECRET"):
     os.environ[_key] = ""
 
 import pytest  # noqa: E402

@@ -158,8 +158,8 @@ from the list below before touching steps 1–6.
 | Seeded October history (deposits, fills, statement v1) | **Simulated**: the sandbox can't backdate |
 | Late dividend from the custodian | **Simulated**: ops-submitted custodian report (sandbox can't produce dividends) |
 | Asset prices for valuation | **Simulated**: fixed, documented price table |
-| Plaid bank linking (Link, `user_good`/`pass_good`) + balance check before deposit | Planned (next) |
-| Plaid → Alpaca processor token / ACH relationship | Planned (timeboxed 1–2h; fallback = Alpaca test bank, in use now) |
+| Plaid: bank linking (Link) + real-time balance check before every deposit | **Live sandbox** |
+| Plaid → Alpaca processor token → ACH relationship | **Live sandbox**. Alpaca checks the bank owner's name: link the "Alex Rivera" sandbox user. Other users (e.g. `user_good`) are rejected, and the app falls back to Alpaca's test bank automatically |
 
 Update this table whenever something moves between live and simulated.
 

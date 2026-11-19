@@ -15,7 +15,7 @@ import uuid
 
 from backend.clock import now
 from backend.config import get_settings
-from backend.integrations.alpaca import AlpacaClient
+from backend.integrations.alpaca import TEST_BANK, AlpacaClient
 from backend.runtime import record_integration_call
 
 
@@ -55,15 +55,6 @@ FICTIONAL_CUSTOMER = {
         "immediate_family_exposed": False,
     },
     "enabled_assets": ["us_equity"],
-}
-
-# Alpaca's documented sandbox test bank details.
-TEST_BANK = {
-    "account_owner_name": "Alex Rivera",
-    "bank_account_type": "CHECKING",
-    "bank_account_number": "32131231abc",
-    "bank_routing_number": "123103716",
-    "nickname": "Demo Checking",
 }
 
 

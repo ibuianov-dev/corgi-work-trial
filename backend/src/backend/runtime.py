@@ -5,8 +5,9 @@ from typing import Any
 
 from backend.clock import now
 from backend.config import get_settings
-from backend.integrations.alpaca import AlpacaClient
+from backend.integrations.alpaca import AlpacaClient, LogFn
 from backend.integrations.custodian import Custodians
+from backend.integrations.plaid import PlaidClient
 from backend.models import IntegrationLog
 from backend.seed import make_broker, seed
 from backend.store import DB, Store
@@ -14,14 +15,21 @@ from backend.store import DB, Store
 log = logging.getLogger(__name__)
 
 
-def record_integration_call(method: str, path: str, status: int | None, body: dict[str, Any]) -> None:
-    """Write one sanitized external call to integration_log, in its own transaction, so the
-    evidence survives even when the request that made the call fails and rolls back."""
-    try:
-        with DB.tx() as s:
-            s.add(IntegrationLog(now(), "out", "alpaca", f"{method} {path}", status, body))
-    except Exception:  # logging must never break a money flow
-        log.exception("could not write integration_log")
+def call_logger(service: str) -> LogFn:
+    """A logger that writes one sanitized external call to integration_log, in its own
+    transaction, so the evidence survives even when the request that made the call rolls back."""
+
+    def record(method: str, path: str, status: int | None, body: dict[str, Any]) -> None:
+        try:
+            with DB.tx() as s:
+                s.add(IntegrationLog(now(), "out", service, f"{method} {path}", status, body))
+        except Exception:  # logging must never break a money flow
+            log.exception("could not write integration_log")
+
+    return record
+
+
+record_integration_call = call_logger("alpaca")  # used by alpaca_setup
 
 
 def alpaca_client() -> AlpacaClient | None:
@@ -29,6 +37,11 @@ def alpaca_client() -> AlpacaClient | None:
     if not (st.alpaca_api_key and st.alpaca_api_secret):
         return None
     return AlpacaClient(st.alpaca_api_key, st.alpaca_api_secret, st.alpaca_base_url, log=record_integration_call)
+
+
+def plaid_client() -> PlaidClient | None:
+    st = get_settings()
+    return PlaidClient(st.plaid_client_id, st.plaid_secret, log=call_logger("plaid")) if st.plaid_enabled else None
 
 
 def get_custodians(s: Store) -> Custodians:
@@ -52,4 +65,4 @@ def ensure_seeded() -> None:
             seed(s, get_settings())
 
 
-__all__ = ["now", "get_custodians", "reset", "ensure_seeded", "alpaca_client"]
+__all__ = ["now", "get_custodians", "reset", "ensure_seeded", "alpaca_client", "plaid_client"]

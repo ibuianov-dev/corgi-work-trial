@@ -19,6 +19,7 @@ export const usePortfolio = () =>
       const p = q.state.data as Portfolio | undefined
       if (!p) return false
       if (Number(p.reserved_cash) !== 0) return POLL_MS // orders fill in seconds
+      if (p.bank.funding === "plaid_processor_pending") return POLL_MS * 3 // bank approval takes ~a minute
       return p.pending_deposits.length > 0 ? POLL_MS * 5 : false // deposits take longer
     },
   })
@@ -75,4 +76,15 @@ export function useApplyDividend() {
 export function useResetDemo() {
   const qc = useQueryClient()
   return useMutation({ mutationFn: api.resetDemo, onSuccess: () => qc.invalidateQueries() })
+}
+
+export const useCreateLinkToken = () => useMutation({ mutationFn: api.createLinkToken })
+
+export function useLinkBank() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ publicToken, accountId }: { publicToken: string; accountId: string }) =>
+      api.linkBank(publicToken, accountId),
+    onSuccess: () => qc.invalidateQueries(),
+  })
 }

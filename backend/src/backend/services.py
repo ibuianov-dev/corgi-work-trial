@@ -4,18 +4,23 @@ Each use case picks the custodian for the account: Alpaca when the account is li
 otherwise the simulated custodian.
 """
 
+import logging
 from datetime import date, datetime
 from decimal import Decimal
 
 from backend.clock import business_date
 from backend.domain import funding, orders, reconciliation
 from backend.domain.reconciliation import CustodianActivity
+from backend.errors import ApiError
 from backend.ingestion import poll_alpaca, poll_custodian
 from backend.integrations import alpaca
 from backend.integrations.custodian import Custodians
-from backend.models import Account, Order, Transfer
+from backend.integrations.plaid import PlaidClient
+from backend.models import Account, BankLink, Order, Transfer
 from backend.money import ZERO, D
 from backend.store import Store
+
+log = logging.getLogger(__name__)
 
 
 def sync(s: Store, c: Custodians, now: datetime) -> None:
@@ -24,10 +29,38 @@ def sync(s: Store, c: Custodians, now: datetime) -> None:
         poll_custodian(s, c.sim, account, now)  # seeded history + simulated dividends
         if client := c.live(account):
             poll_alpaca(s, client, account, now)
+            _refresh_bank_link(client, account)
 
 
-def deposit(s: Store, c: Custodians, account: Account, amount: Decimal, now: datetime) -> Transfer:
+PENDING_PLAID = "plaid_processor_pending"
+
+
+def _refresh_bank_link(client: alpaca.AlpacaClient, account: Account) -> None:
+    """Alpaca approves or rejects a Plaid bank link asynchronously (it checks, e.g., that the bank
+    owner's name matches the account holder). Only polled while a link is pending. On rejection,
+    fall back to Alpaca's test bank so deposits are never left without a funding source."""
+    bank = account.bank
+    if bank is None or bank.funding != PENDING_PLAID or not bank.broker_relationship_id:
+        return
+    rel = next((r for r in client.list_ach_relationships(account.broker_account_id)
+                if r["id"] == bank.broker_relationship_id), None)  # fmt: skip
+    status = rel.get("status") if rel else "CANCELED"
+    if status == "APPROVED":
+        bank.funding = "plaid_processor"
+    elif status in ("REJECTED", "CANCELED"):
+        log.warning("Alpaca %s the Plaid bank link; falling back to Alpaca's test bank", status.lower())
+        bank.broker_relationship_id = client.create_ach_relationship(account.broker_account_id, alpaca.TEST_BANK)["id"]
+        bank.funding = "alpaca_test_bank"
+
+
+def deposit(
+    s: Store, c: Custodians, account: Account, amount: Decimal, now: datetime, plaid: PlaidClient | None = None
+) -> Transfer:
     funding.validate_deposit(amount)
+    bank = account.bank
+    if plaid and bank and bank.source == plaid.source and bank.plaid_access_token and bank.plaid_account_id:
+        # Check the bank can cover it before asking the custodian to pull the money.
+        funding.check_bank_balance(amount, plaid.available_balance(bank.plaid_access_token, bank.plaid_account_id))
     if client := c.live(account):
         bank = client.active_ach_relationship(account.broker_account_id)
         resp = client.create_transfer(account.broker_account_id, amount, bank["id"])
@@ -44,6 +77,72 @@ def deposit(s: Store, c: Custodians, account: Account, amount: Decimal, now: dat
         expected_settlement=expected,
         source=source,
     )
+
+
+def link_bank(
+    s: Store,
+    c: Custodians,
+    plaid: PlaidClient,
+    account: Account,
+    *,
+    public_token: str,
+    plaid_account_id: str | None,
+    funding_mode: str,
+    now: datetime,
+) -> BankLink:
+    """Plaid Link result → linked bank, and (when the account is live at Alpaca) the ACH
+    relationship that lets Alpaca pull deposits from it."""
+    exchanged = plaid.exchange_public_token(public_token)
+    access_token = exchanged["access_token"]
+    details = plaid.account(access_token, plaid_account_id)
+    plaid_account_id = details["account_id"]
+    institution = plaid.institution_name(access_token)
+
+    method, relationship_id = "simulated", None
+    if client := c.live(account):
+        method, relationship_id = _connect_funding(
+            client, plaid, account.broker_account_id, access_token, plaid_account_id, funding_mode
+        )
+
+    bank = account.bank
+    if bank is None:
+        bank = BankLink(s.next_id("BL"), account.id, institution, "", "", plaid.source, now)
+        s.add(bank)
+    bank.institution, bank.account_name, bank.mask = (
+        institution,
+        details.get("name") or "Account",
+        details.get("mask") or "",
+    )
+    bank.source, bank.created_at = plaid.source, now
+    bank.plaid_item_id, bank.plaid_account_id, bank.plaid_access_token = (
+        exchanged["item_id"],
+        plaid_account_id,
+        access_token,
+    )
+    bank.broker_relationship_id, bank.funding = relationship_id, method
+    s.session.flush()
+    s.session.refresh(account)
+    return bank
+
+
+def _connect_funding(
+    client: alpaca.AlpacaClient, plaid: PlaidClient, aid: str, access_token: str, plaid_account_id: str, mode: str
+) -> tuple[str, str]:
+    """Alpaca allows one active ACH relationship per account, so linking replaces it.
+    Plaid's processor token is created first: if that fails, nothing at Alpaca has changed."""
+    current = [r for r in client.list_ach_relationships(aid) if r.get("status") in alpaca.LIVE_RELATIONSHIP]
+    if mode == "alpaca_direct":
+        rel = current[0] if current else client.create_ach_relationship(aid, alpaca.TEST_BANK)
+        return "alpaca_test_bank", rel["id"]
+    token = plaid.processor_token(access_token, plaid_account_id)
+    for r in current:
+        client.delete_ach_relationship(aid, r["id"])
+    try:
+        rel = client.create_ach_relationship(aid, {"processor_token": token})
+        return ("plaid_processor" if rel.get("status") == "APPROVED" else PENDING_PLAID), rel["id"]
+    except ApiError:
+        log.warning("Alpaca rejected the Plaid processor token; falling back to Alpaca's test bank")
+        return "alpaca_test_bank", client.create_ach_relationship(aid, alpaca.TEST_BANK)["id"]
 
 
 def invest(s: Store, c: Custodians, account: Account, amount: Decimal, now: datetime) -> list[Order]:
