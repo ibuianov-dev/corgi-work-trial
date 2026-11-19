@@ -109,6 +109,9 @@ def reverse_journal(
         entries=[(e.account, e.unit, -e.amount) for e in original.entries],
         reason=reason,
         reverses_journal_id=journal_id,
+        # Same custodian activity: reconciliation then nets the two, so a reversed deposit shows
+        # as "we have $0, the custodian has $X" instead of a match.
+        external_ref=original.external_ref,
     )
 
 

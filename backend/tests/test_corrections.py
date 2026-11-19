@@ -10,9 +10,11 @@ import pytest
 
 from backend import services
 from backend.domain import corrections, ledger, returns
+from backend.domain.valuation import value_account
 from backend.errors import ApiError
 from backend.ingestion import ingest
 from backend.models import NormalizedEvent
+from backend.money import round_ratio
 from tests.conftest import NOW, login
 from tests.test_alpaca import ACCOUNT, TS, live  # noqa: F401  (pytest fixture)
 
@@ -125,6 +127,58 @@ def test_dismissing_closes_the_event_and_posts_nothing(seeded):
 
 
 # ---- reversals --------------------------------------------------------------------------
+
+
+def test_a_reversed_deposit_is_never_performance(seeded):
+    """Invariant 7. Reversing the Oct 22 $2,000 deposit takes the money and the flow out together:
+    the investment gain doesn't move, and the return is that same gain over the one deposit left."""
+    s, c = seeded
+    _, before = returns.compute_month(s, "A-1", "2026-10")
+    [dep] = [j for j in s.journals.values() if j.kind == "deposit_settled" and j.effective_date.day == 22]
+
+    corrections.reverse(s, dep.id, actor=OPS, reason="Deposit was never ours", now=NOW)
+    v = returns.versions(s, "A-1", "2026-10")[-1]
+    after = v.inputs
+    assert D(after["gain"]) == before["gain"]  # no gain or loss came from the reversal
+    assert D(after["net_flows"]) == before["net_flows"] - D("2000.00")
+    assert [f["amount"] for f in after["flows"]] == ["10000.00", "2000.00", "-2000.00"]  # each journal shown
+    # By hand: the gain over the Oct 5 $10,000 deposit, weighted (31 − 5) / 31.
+    assert v.return_ratio == round_ratio(before["gain"] / (D("10000.00") * D(26) / D(31)))
+    assert v.return_ratio == D("0.02746008")  # ≈ 2.75%, not the −19.73% the kind-based filter produced
+
+    # Reconciliation shows the truth: we hold $0 of a deposit the custodian settled.
+    [line] = [i for i in services.reconcile(s, c, s.accounts["A-1"], NOW) if i.key == dep.external_ref]
+    assert (line.status, line.ledger, line.custodian) == ("amount_mismatch", D("0.00"), D("2000.00"))
+
+
+def test_reversing_a_late_dividend_puts_the_original_return_back(seeded):
+    s, _ = seeded
+    [ev] = pending(s, "dividend.reported")
+    applied = corrections.resolve(s, ev.id, "apply", actor=OPS, reason="Late BND dividend", now=NOW)
+    v1, v2 = returns.versions(s, "A-1", "2026-10")
+    assert (v1.return_ratio, v2.return_ratio) == (D("0.02568209"), D("0.02681616"))
+
+    [ex] = [s.journals[i] for i in applied.journal_ids if s.journals[i].kind == "dividend_ex_date"]
+    corrections.reverse(s, ex.id, actor=OPS, reason="Dividend was reported in error", now=NOW)
+    v3 = returns.versions(s, "A-1", "2026-10")[-1]
+    assert v3.version == 3 and v3.return_ratio == v1.return_ratio  # back to 2.57%
+    assert D(v3.inputs["accrued_dividends"]) == 0
+    assert ledger.balance(s, "A-1", ledger.DIVIDEND_INCOME) == 0
+
+
+def test_reversing_only_the_payment_makes_the_dividend_owed_again(seeded):
+    s, _ = seeded
+    [ev] = pending(s, "dividend.reported")
+    applied = corrections.resolve(s, ev.id, "apply", actor=OPS, reason="Late BND dividend", now=NOW)
+    today = NOW.date()
+    before = value_account(s, "A-1", today)
+    [paid] = [s.journals[i] for i in applied.journal_ids if s.journals[i].kind == "dividend_paid"]
+
+    corrections.reverse(s, paid.id, actor=OPS, reason="Payment bounced", now=NOW)
+    after = value_account(s, "A-1", today)
+    amount = D(ev.payload["amount"])
+    assert (before.accrued_total, after.accrued_total) == (0, amount)  # earned, not received
+    assert before.cash - after.cash == amount and after.total == before.total
 
 
 def test_reversing_a_journal_appends_its_negation_and_revises_statements(seeded):

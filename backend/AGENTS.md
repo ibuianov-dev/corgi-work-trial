@@ -156,9 +156,12 @@ R = (EMV − BMV − CF) / (BMV + Σ wᵢ · CFᵢ)
   documented price + accrued dividends.
 - **CF:** net external flows in the month (settled deposits). Dividends are **not** flows;
   they are income and show up in EMV.
-- **wᵢ = (CD − Dᵢ) / CD**, where CD = days in the month. *Proposed convention (confirm, then
-  log):* flows happen at end of day and Dᵢ = day-of-month of settlement, so a deposit settled
-  on day 1 of a 30-day month has weight 29/30.
+- **wᵢ = (CD − Dᵢ) / CD**, where CD = days in the month. Decided: flows happen at end of
+  day and Dᵢ = day-of-month of settlement, so a deposit settled on day 1 of a 30-day month has
+  weight 29/30.
+- **CF comes from entries in the `deposits` account**, whatever the journal kind (settlement,
+  correction or reversal), dated by effective date. Never select journals by `kind` for money:
+  a reversal has its own kind, and a kind filter turns a reversed deposit into a fake loss.
 - If the denominator is 0 (no money in the account), the return is null and shown as "—".
 - Compute at full Decimal precision; store the ratio.
 - **Every statement version stores its inputs** (BMV, EMV, each flow with its weight,

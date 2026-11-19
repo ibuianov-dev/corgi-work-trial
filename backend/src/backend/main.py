@@ -23,7 +23,15 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health", tags=["meta"])
     def health() -> dict[str, str]:
-        return {"status": "ok", "storage": "postgres", "custodian": "simulated"}
+        """What this deployment is wired to (no secrets, no external calls)."""
+        st = get_settings()
+        return {
+            "status": "ok",
+            "storage": "postgres",
+            "custodian": "alpaca sandbox + simulated history" if st.alpaca_enabled else "simulated",
+            "bank_data": "plaid sandbox" if st.plaid_enabled else "off",
+            "plaid_webhooks": "on" if st.plaid_webhook_url else "off",
+        }
 
     app.include_router(auth_routes.router)
     app.include_router(customer.router)

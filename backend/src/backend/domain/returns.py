@@ -11,7 +11,6 @@ from decimal import Decimal
 from typing import Any
 
 from backend.domain import ledger
-from backend.domain.funding import DEPOSIT_SETTLED
 from backend.domain.valuation import Valuation, value_account
 from backend.models import StatementVersion
 from backend.money import ZERO, jsonable, round_ratio
@@ -70,11 +69,17 @@ def compute_month(s: Store, account_id: str, period: str) -> tuple[Decimal | Non
     bmv = value_account(s, account_id, bmv_date).total
     end = value_account(s, account_id, last)
 
+    # External flows are entries in the `deposits` account, whatever journal they're in: a
+    # settlement, a correction that records one, or a reversal that takes one back. Picking
+    # journals by kind would miss a reversal and turn a reversed deposit into an investment loss.
     flows = []
     for j in ledger.journals_for(s, account_id, last):
-        if j.kind != DEPOSIT_SETTLED or j.effective_date < first:
+        if j.effective_date < first:
             continue
-        amount = sum((e.amount for e in j.entries if e.account == ledger.CUSTOMER_CASH), ZERO)
+        credited = sum((e.amount for e in j.entries if e.account == ledger.DEPOSITS and e.unit == ledger.USD), ZERO)
+        if credited == ZERO:
+            continue
+        amount = -credited  # money in credits `deposits`; a reversal debits it back
         weight = Decimal(days - j.effective_date.day) / Decimal(days)
         flows.append(
             {

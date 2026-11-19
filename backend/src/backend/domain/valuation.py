@@ -51,8 +51,12 @@ def price_on(s: Store, symbol: str, d: date) -> Price:
 
 
 def accrued_dividends(s: Store, account_id: str, d: date) -> list[AccruedDividend]:
-    """Dividends whose ex-date has passed by d but which are not yet paid by d."""
+    """Dividends whose ex-date has passed by d but which are not yet paid by d. A reversed journal
+    (and the reversal itself) counts as never posted: a reversed ex-date journal means nothing was
+    earned; a reversed pay-date journal means the dividend is owed again."""
     journals = ledger.journals_for(s, account_id, d)
+    reversed_ids = {j.reverses_journal_id for j in journals if j.reverses_journal_id}
+    journals = [j for j in journals if j.reverses_journal_id is None and j.id not in reversed_ids]
     paid = {j.meta.get("dividend_key") for j in journals if j.kind == DIVIDEND_PAID}
     out = []
     for j in journals:
