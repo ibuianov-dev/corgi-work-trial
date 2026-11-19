@@ -1,0 +1,113 @@
+import copy
+from datetime import timedelta
+from decimal import Decimal as D
+
+import pytest
+
+from backend import services
+from backend.domain import dividends, ledger, orders, returns
+from backend.errors import ApiError
+from backend.ingestion import ingest
+from backend.integrations.fake_broker import to_event
+from tests.conftest import NOW
+
+# ---- ingestion -----------------------------------------------------------------------
+
+
+def test_duplicate_event_has_a_single_effect(seeded):
+    s, broker = seeded
+    cash_before = ledger.balance(s, "A-1", ledger.CUSTOMER_CASH)
+    first = broker.activities("brk_demo_0001", NOW)[0]
+    ev, created = ingest(s, to_event(first, "A-1"), NOW)
+    assert not created and ev.deliveries == 2
+    assert ledger.balance(s, "A-1", ledger.CUSTOMER_CASH) == cash_before
+
+
+def test_seed_shows_a_redelivered_settlement(seeded):
+    s, _ = seeded
+    assert [e.deliveries for e in s.events.values()].count(2) == 1
+
+
+# ---- orders --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("amount", ["10.00", "10.01", "333.33", "1000.01", "9999.99"])
+def test_allocation_sums_exactly(amount):
+    legs = orders.allocate(D(amount))
+    assert sum(cents for _, cents in legs) == D(amount)
+    assert all(cents == cents.quantize(D("0.01")) for _, cents in legs)
+
+
+def test_allocation_minimum():
+    with pytest.raises(ApiError):
+        orders.allocate(D("9.99"))
+
+
+def test_invest_reserves_cash_then_fill_releases_it(seeded):
+    s, broker = seeded
+    account = s.accounts["A-1"]
+    placed = services.invest(s, broker, account, D("1000.00"), NOW)
+    assert orders.reserved_cash(s, "A-1") == D("1000.00")
+    assert orders.available_cash(s, "A-1") == D("2000.00")
+    with pytest.raises(ApiError):
+        services.invest(s, broker, account, D("2000.01"), NOW)
+
+    services.sync(s, broker, NOW + timedelta(seconds=10))
+    assert all(o.status == "filled" and o.journal_id for o in placed)
+    assert orders.reserved_cash(s, "A-1") == 0
+    assert ledger.balance(s, "A-1", ledger.CUSTOMER_CASH) == D("2000.00")
+
+
+def test_deposit_is_pending_until_the_custodian_settles_it(seeded):
+    s, broker = seeded
+    t = services.deposit(s, broker, s.accounts["A-1"], D("250.00"), NOW)
+    assert t.status == "pending" and ledger.contributions(s, "A-1") == D("12000.00")
+    services.sync(s, broker, NOW + timedelta(minutes=5))
+    assert t.status == "settled" and ledger.contributions(s, "A-1") == D("12250.00")
+
+
+# ---- the debrief scenario ------------------------------------------------------------
+
+
+def test_late_dividend_creates_v2_and_preserves_v1(seeded):
+    s, _ = seeded
+    report = next(e for e in s.events.values() if e.type == "dividend.reported")
+    assert report.status == "pending_review"
+    v1 = returns.versions(s, "A-1", "2026-10")[0]
+    v1_before = copy.deepcopy(v1)
+
+    c = dividends.apply_reported_dividend(s, report.id, actor="ops@corgi.demo", reason="Late BND dividend", now=NOW)
+
+    v1_after, v2 = returns.versions(s, "A-1", "2026-10")
+    assert v1_after == v1_before  # untouched
+    assert v2.return_ratio == D("0.02147030") and v2.supersedes_id == v1.id and v2.correction_id == c.id
+    assert v2.inputs["accrued_dividends"] == D("7.63")
+    assert c.created_by == "ops@corgi.demo" and report.status == "processed"
+    ex, paid = (s.journals[j] for j in c.journal_ids)
+    assert (ex.effective_date.isoformat(), paid.effective_date.isoformat()) == ("2026-10-30", "2026-11-05")
+    assert ex.origin_id == paid.origin_id == c.id and ex.reason == "Late BND dividend"
+    assert ledger.balance(s, "A-1", ledger.CUSTOMER_CASH) == D("3007.63")
+
+    with pytest.raises(ApiError):
+        dividends.apply_reported_dividend(s, report.id, actor="ops@corgi.demo", reason="again", now=NOW)
+
+
+def test_late_dividend_re_versions_later_months_too(seeded):
+    s, _ = seeded
+    returns.freeze_month(s, "A-1", "2026-11", NOW)  # November frozen too: its BMV includes the accrual
+    report = next(e for e in s.events.values() if e.type == "dividend.reported")
+    c = dividends.apply_reported_dividend(s, report.id, actor="ops@corgi.demo", reason="Late", now=NOW)
+    assert [ch["period"] for ch in c.statement_changes] == ["2026-10", "2026-11"]
+    nov = returns.versions(s, "A-1", "2026-11")
+    assert nov[-1].inputs["bmv"] == nov[0].inputs["bmv"] + D("7.63")
+
+
+def test_reconciliation_flags_then_clears_the_dividend(seeded):
+    s, broker = seeded
+    account = s.accounts["A-1"]
+    cash = next(i for i in services.reconcile(s, broker, account, NOW) if i.key == "cash")
+    assert cash.status == "amount_mismatch" and cash.difference == D("7.63") and "div_" in (cash.note or "")
+
+    report = next(e for e in s.events.values() if e.type == "dividend.reported")
+    dividends.apply_reported_dividend(s, report.id, actor="ops@corgi.demo", reason="Late", now=NOW)
+    assert all(i.status == "matched" for i in services.reconcile(s, broker, account, NOW))

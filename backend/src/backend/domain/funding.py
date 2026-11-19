@@ -1,0 +1,73 @@
+"""Deposits: pending on the transfer record, posted to the ledger only when settled."""
+
+from datetime import datetime
+from decimal import Decimal
+
+from backend.domain import ledger
+from backend.errors import ApiError
+from backend.models import ExternalEvent, Transfer
+from backend.money import D
+from backend.store import Store
+
+DEPOSIT_SETTLED = "deposit_settled"
+MAX_DEPOSIT = D("50000.00")
+
+
+def validate_deposit(amount: Decimal) -> None:
+    if amount > MAX_DEPOSIT:
+        raise ApiError(422, "deposit_too_large", "Deposits are limited to $50,000.00 in this demo.")
+
+
+def record_transfer(
+    s: Store,
+    *,
+    account_id: str,
+    external_id: str,
+    amount: Decimal,
+    initiated_at: datetime,
+    expected_settlement: datetime,
+    source: str,
+) -> Transfer:
+    """A deposit the custodian accepted. Not money the customer can invest yet."""
+    t = Transfer(
+        id=s.next_id("T"),
+        account_id=account_id,
+        external_id=external_id,
+        amount=amount,
+        status="pending",
+        initiated_at=initiated_at,
+        available_from=expected_settlement.date(),
+        source=source,
+    )
+    s.transfers[t.id] = t
+    return t
+
+
+def on_transfer_settled(s: Store, ev: ExternalEvent, now: datetime) -> None:
+    t = next((t for t in s.transfers.values() if t.external_id == ev.payload["transfer_id"]), None)
+    if t is None:
+        ev.status = "pending_review"  # custodian knows a transfer we don't: ops must look
+        return
+    amount = D(ev.payload["amount"])
+    if amount != t.amount:
+        ev.status = "pending_review"
+        return
+    account = s.accounts[t.account_id]
+    j = ledger.post_journal(
+        s,
+        account_id=t.account_id,
+        kind=DEPOSIT_SETTLED,
+        effective_date=ev.occurred_at.date(),
+        posted_at=now,
+        origin_type="external_event",
+        origin_id=ev.id,
+        created_by="system",
+        memo=f"Deposit from {account.bank.account_name} ••{account.bank.mask}",
+        entries=[(ledger.CUSTOMER_CASH, ledger.USD, amount), (ledger.DEPOSITS, ledger.USD, -amount)],
+        external_ref=ev.payload["activity_id"],
+        meta={"transfer_id": t.id},
+    )
+    t.status = "settled"
+    t.settled_at = ev.occurred_at
+    ev.journal_ids = [j.id]
+    ev.status = "processed"

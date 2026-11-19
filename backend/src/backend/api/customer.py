@@ -1,0 +1,128 @@
+from fastapi import APIRouter
+
+from backend import services
+from backend.api.presenters import statement_out, transactions_out
+from backend.api.schemas import (
+    AmountIn,
+    HoldingOut,
+    LatestReturnOut,
+    OrderOut,
+    PortfolioOut,
+    StatementOut,
+    TransactionOut,
+    TransferOut,
+)
+from backend.auth import CustomerUser, own_account
+from backend.domain import ledger, orders, returns
+from backend.domain.valuation import price_on, value_account
+from backend.money import ZERO, parse_amount
+from backend.runtime import get_broker, now
+from backend.store import DB
+
+router = APIRouter(prefix="/api", tags=["customer"])
+
+
+@router.get("/portfolio", response_model=PortfolioOut)
+def get_portfolio(user: CustomerUser) -> PortfolioOut:
+    with DB.tx() as s:
+        t = now()
+        services.sync(s, get_broker(), t)
+        account = own_account(s, user)
+        today = t.date()
+        v = value_account(s, account.id, today)
+        contributions = ledger.contributions(s, account.id, today)
+        held = {h.symbol: h for h in v.holdings}
+
+        holdings = []
+        for symbol, weight in orders.MODEL_PORTFOLIO:
+            price = price_on(s, symbol, today)
+            h = held.get(symbol)
+            holdings.append(
+                HoldingOut(
+                    symbol=symbol,
+                    target_weight=weight,
+                    quantity=h.quantity if h else ZERO,
+                    price=price.close,
+                    price_date=price.date,
+                    market_value=h.value if h else ZERO,
+                )
+            )
+
+        latest = None
+        periods = returns.frozen_periods(s, account.id)
+        if periods:
+            vs = returns.versions(s, account.id, periods[-1])
+            latest = LatestReturnOut(
+                period=periods[-1],
+                label=returns.period_label(periods[-1]),
+                value=vs[-1].return_ratio,
+                version=vs[-1].version,
+                revised=len(vs) > 1,
+            )
+
+        pending = [t_ for t_ in s.transfers.values() if t_.account_id == account.id and t_.status == "pending"]
+        return PortfolioOut(
+            as_of=today,
+            account_value=v.total,
+            contributions=contributions,
+            investment_gain=v.total - contributions,
+            cash=v.cash,
+            reserved_cash=orders.reserved_cash(s, account.id),
+            available_cash=orders.available_cash(s, account.id, today),
+            accrued_dividends=v.accrued_total,
+            market_value=v.market_value,
+            pending_deposits=[TransferOut.model_validate(p) for p in pending],
+            holdings=holdings,
+            bank=account.bank,  # type: ignore[arg-type]
+            latest_return=latest,
+        )
+
+
+@router.get("/orders", response_model=list[OrderOut])
+def get_orders(user: CustomerUser) -> list[OrderOut]:
+    with DB.tx() as s:
+        services.sync(s, get_broker(), now())
+        account = own_account(s, user)
+        mine = [o for o in s.orders.values() if o.account_id == account.id]
+        return [OrderOut.model_validate(o) for o in sorted(mine, key=lambda o: (o.submitted_at, o.id), reverse=True)]
+
+
+@router.get("/transactions", response_model=list[TransactionOut])
+def get_transactions(user: CustomerUser) -> list[TransactionOut]:
+    with DB.tx() as s:
+        services.sync(s, get_broker(), now())
+        return transactions_out(s, own_account(s, user))
+
+
+@router.get("/statements", response_model=list[StatementOut])
+def get_statements(user: CustomerUser) -> list[StatementOut]:
+    """Opening statements marks every version the customer hasn't seen yet as viewed."""
+    with DB.tx() as s:
+        t = now()
+        account = own_account(s, user)
+        out = []
+        for period in reversed(returns.frozen_periods(s, account.id)):
+            vs = returns.versions(s, account.id, period)
+            for v in vs:
+                if v.first_viewed_at is None:
+                    v.first_viewed_at = t
+            out.append(statement_out(s, period, vs))
+        return out
+
+
+@router.post("/deposits", response_model=TransferOut, status_code=201)
+def create_deposit(body: AmountIn, user: CustomerUser) -> TransferOut:
+    amount = parse_amount(body.amount)
+    with DB.tx() as s:
+        transfer = services.deposit(s, get_broker(), own_account(s, user), amount, now())
+        return TransferOut.model_validate(transfer)
+
+
+@router.post("/invest", response_model=list[OrderOut], status_code=201)
+def create_investment(body: AmountIn, user: CustomerUser) -> list[OrderOut]:
+    amount = parse_amount(body.amount)
+    with DB.tx() as s:
+        t = now()
+        services.sync(s, get_broker(), t)
+        placed = services.invest(s, get_broker(), own_account(s, user), amount, t)
+        return [OrderOut.model_validate(o) for o in placed]

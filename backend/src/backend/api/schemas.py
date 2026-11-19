@@ -1,0 +1,267 @@
+"""Request/response bodies. Mirrors frontend/src/api/types.ts. Decimals go out as plain strings."""
+
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
+
+from backend.money import fmt
+
+Dec = Annotated[Decimal, PlainSerializer(fmt, return_type=str, when_used="json")]
+
+
+class Schema(BaseModel):
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+
+# ---- requests -----------------------------------------------------------------------
+
+
+class LoginIn(Schema):
+    email: str
+    password: str
+
+
+class AmountIn(Schema):
+    amount: str = Field(description='USD amount as a string, e.g. "250.00"')
+
+
+class ReasonIn(Schema):
+    reason: str
+
+
+class DividendReportIn(Schema):
+    symbol: str
+    ex_date: date
+    pay_date: date
+    rate_per_share: str
+
+
+# ---- responses ----------------------------------------------------------------------
+
+
+class UserOut(Schema):
+    id: str
+    email: str
+    name: str
+    role: Literal["customer", "ops"]
+
+
+class BankLinkOut(Schema):
+    institution: str
+    account_name: str
+    mask: str
+    source: str
+
+
+class TransferOut(Schema):
+    id: str
+    external_id: str | None
+    amount: Dec
+    status: Literal["pending", "settled"]
+    initiated_at: datetime
+    settled_at: datetime | None
+    available_from: date
+    source: str
+
+
+class HoldingOut(Schema):
+    symbol: str
+    target_weight: Dec
+    quantity: Dec
+    price: Dec
+    price_date: date
+    market_value: Dec
+
+
+class LatestReturnOut(Schema):
+    period: str
+    label: str
+    value: Dec | None
+    version: int
+    revised: bool
+
+
+class PortfolioOut(Schema):
+    as_of: date
+    account_value: Dec
+    contributions: Dec
+    investment_gain: Dec
+    cash: Dec
+    reserved_cash: Dec
+    available_cash: Dec
+    accrued_dividends: Dec
+    market_value: Dec
+    pending_deposits: list[TransferOut]
+    holdings: list[HoldingOut]
+    bank: BankLinkOut
+    latest_return: LatestReturnOut | None
+
+
+class OrderOut(Schema):
+    id: str
+    client_order_id: str
+    alpaca_order_id: str | None = Field(validation_alias="broker_order_id")
+    symbol: str
+    notional: Dec
+    status: str
+    filled_qty: Dec | None
+    filled_avg_price: Dec | None
+    submitted_at: datetime
+    filled_at: datetime | None
+    journal_id: str | None
+    source: str
+
+
+class TransactionOut(Schema):
+    id: str
+    date: date
+    kind: Literal["deposit", "buy", "dividend_earned", "dividend_paid", "correction"]
+    description: str
+    amount: Dec
+    status: str
+    available_from: date | None = None
+    journal_id: str | None
+    source: str
+
+
+class FlowOut(Schema):
+    date: date
+    amount: Dec
+    weight: str
+    weight_ratio: Dec
+    weighted: Dec
+    journal_id: str
+
+
+class SnapshotHoldingOut(Schema):
+    symbol: str
+    quantity: Dec
+    price: Dec
+    value: Dec
+
+
+class SnapshotDividendOut(Schema):
+    symbol: str
+    ex_date: date
+    pay_date: date
+    amount: Dec
+    journal_id: str
+
+
+class StatementInputsOut(Schema):
+    days_in_month: int
+    bmv: Dec
+    bmv_date: date
+    emv_date: date
+    cash: Dec
+    holdings: list[SnapshotHoldingOut]
+    market_value: Dec
+    dividends: list[SnapshotDividendOut]
+    accrued_dividends: Dec
+    emv: Dec
+    flows: list[FlowOut]
+    net_flows: Dec
+    denominator: Dec
+    gain: Dec
+    journal_ids: list[str]
+
+
+class CorrectionRefOut(Schema):
+    id: str
+    event_id: str
+    created_by: str
+    created_at: datetime
+    reason: str
+
+
+class StatementVersionOut(Schema):
+    id: str
+    version: int
+    return_: Dec | None = Field(serialization_alias="return")
+    computed_at: datetime
+    first_viewed_at: datetime | None
+    supersedes_id: str | None
+    correction: CorrectionRefOut | None
+    inputs: StatementInputsOut
+
+
+class StatementOut(Schema):
+    period: str
+    label: str
+    versions: list[StatementVersionOut]
+
+
+class EventOut(Schema):
+    id: str
+    source: str
+    external_id: str
+    type: str
+    summary: str
+    occurred_at: datetime
+    received_at: datetime
+    status: str
+    deliveries: int
+    journal_ids: list[str]
+    payload: dict[str, str]
+
+
+class StatementChangeOut(Schema):
+    period: str
+    from_id: str
+    to_id: str
+    from_return: Dec | None
+    to_return: Dec | None
+
+
+class CorrectionOut(Schema):
+    id: str
+    type: str
+    event_id: str
+    created_by: str
+    created_at: datetime
+    reason: str
+    journal_ids: list[str]
+    statement_changes: list[StatementChangeOut]
+
+
+class ReconItemOut(Schema):
+    key: str
+    label: str
+    kind: Literal["money", "qty"]
+    ledger: Dec | None
+    custodian: Dec | None
+    difference: Dec
+    status: str
+    note: str | None = None
+
+
+class ReconciliationOut(Schema):
+    as_of: datetime
+    items: list[ReconItemOut]
+
+
+class EntryOut(Schema):
+    account: str
+    unit: str
+    amount: Dec
+
+
+class JournalOut(Schema):
+    id: str
+    kind: str
+    effective_date: date
+    posted_at: datetime
+    origin_type: str
+    origin_id: str
+    created_by: str
+    reason: str | None
+    reverses_journal_id: str | None
+    zero_sum: bool
+    entries: list[EntryOut]
+
+
+class LedgerOut(Schema):
+    balances: list[EntryOut]
+    journals: list[JournalOut]

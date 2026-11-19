@@ -79,7 +79,7 @@ export interface Order {
 export interface Transaction {
   id: string
   date: string
-  kind: "deposit" | "buy" | "dividend_earned" | "dividend_paid"
+  kind: "deposit" | "buy" | "dividend_earned" | "dividend_paid" | "correction"
   description: string
   amount: Money // effect on customer cash; "0.00" for an accrual
   status: string
@@ -131,7 +131,7 @@ export interface ExternalEvent {
   summary: string
   occurred_at: string
   received_at: string
-  status: "processed" | "pending_review"
+  status: "received" | "processed" | "pending_review"
   deliveries: number
   journal_ids: string[]
   payload: Record<string, string>

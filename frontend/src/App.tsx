@@ -1,6 +1,7 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { createBrowserRouter, Navigate, NavLink, Outlet, RouterProvider, useNavigate } from "react-router"
 import { useLogout, useMe, useResetDemo } from "@/api/hooks"
+import { ApiError } from "@/api/http"
 import type { Role } from "@/api/types"
 import { homeFor } from "@/lib/roles"
 import Login from "@/pages/Login"
@@ -14,7 +15,17 @@ import Corrections from "@/pages/ops/Corrections"
 import Reconciliation from "@/pages/ops/Reconciliation"
 import LedgerPage from "@/pages/ops/Ledger"
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 5_000 } } })
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: false, staleTime: 5_000 } },
+  queryCache: new QueryCache({
+    // Session expired mid-use: drop cached user so the role guard sends us to /login.
+    onError: (error, query) => {
+      if (error instanceof ApiError && error.status === 401 && query.queryKey[0] !== "me") {
+        queryClient.resetQueries({ queryKey: ["me"] })
+      }
+    },
+  }),
+})
 
 const NAV: Record<Role, { to: string; label: string }[]> = {
   customer: [

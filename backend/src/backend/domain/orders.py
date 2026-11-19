@@ -1,0 +1,96 @@
+"""Investing in the model portfolio: allocation, cash reservation, fills."""
+
+from datetime import date, datetime
+from decimal import Decimal
+
+from backend.domain import ledger
+from backend.errors import ApiError
+from backend.models import OPEN_ORDER_STATUSES, ExternalEvent, Order
+from backend.money import ZERO, ZERO_CASH, D, round_cash
+from backend.store import Store
+
+MODEL_PORTFOLIO: tuple[tuple[str, Decimal], ...] = (("VTI", D("0.60")), ("BND", D("0.30")), ("VXUS", D("0.10")))
+MIN_ORDER = D("1.00")  # Alpaca rejects notional orders under $1
+MIN_INVESTMENT = D("10.00")  # so the smallest (10%) leg is always at least $1
+BUY_FILL = "buy_fill"
+
+
+def allocate(amount: Decimal) -> list[tuple[str, Decimal]]:
+    """Split by target weight, half-up to the cent; the largest leg absorbs the remainder
+    so the legs always sum exactly to `amount`."""
+    if amount < MIN_INVESTMENT:
+        raise ApiError(422, "below_minimum", "Minimum investment is $10.00.")
+    legs = [(symbol, round_cash(amount * weight)) for symbol, weight in MODEL_PORTFOLIO]
+    largest = max(range(len(legs)), key=lambda i: MODEL_PORTFOLIO[i][1])
+    others = sum((cents for i, (_, cents) in enumerate(legs) if i != largest), ZERO)
+    legs[largest] = (legs[largest][0], amount - others)
+    if any(cents < MIN_ORDER for _, cents in legs):  # unreachable with the current weights; guards edits
+        raise ApiError(422, "below_minimum", "Each order must be at least $1.00.")
+    return legs
+
+
+def reserved_cash(s: Store, account_id: str) -> Decimal:
+    return sum(
+        (o.notional for o in s.orders.values() if o.account_id == account_id and o.status in OPEN_ORDER_STATUSES),
+        ZERO_CASH,
+    )
+
+
+def available_cash(s: Store, account_id: str, as_of: date | None = None) -> Decimal:
+    return ledger.balance(s, account_id, ledger.CUSTOMER_CASH, ledger.USD, as_of) - reserved_cash(s, account_id)
+
+
+def create_orders(s: Store, account_id: str, amount: Decimal, now: datetime, source: str) -> list[Order]:
+    if amount > available_cash(s, account_id):
+        raise ApiError(422, "insufficient_cash", "Amount is more than your available cash.")
+    orders = []
+    for symbol, notional in allocate(amount):
+        oid = s.next_id("O")
+        o = Order(
+            id=oid,
+            account_id=account_id,
+            client_order_id=f"co_{oid.lower()}",
+            symbol=symbol,
+            notional=notional,
+            status="new",
+            submitted_at=now,
+            source=source,
+        )
+        s.orders[o.id] = o
+        orders.append(o)
+    return orders
+
+
+def mark_submitted(o: Order, broker_order_id: str) -> None:
+    o.broker_order_id = broker_order_id
+    o.status = "accepted"
+
+
+def on_order_filled(s: Store, ev: ExternalEvent, now: datetime) -> None:
+    o = next((o for o in s.orders.values() if o.broker_order_id == ev.payload["order_id"]), None)
+    if o is None:
+        ev.status = "pending_review"
+        return
+    qty, price, cash = D(ev.payload["qty"]), D(ev.payload["price"]), D(ev.payload["notional"])
+    j = ledger.post_journal(
+        s,
+        account_id=o.account_id,
+        kind=BUY_FILL,
+        effective_date=ev.occurred_at.date(),
+        posted_at=now,
+        origin_type="order_fill",
+        origin_id=o.id,
+        created_by="system",
+        memo=f"Buy {o.symbol} · {qty} sh @ ${price}",
+        entries=[
+            (ledger.CUSTOMER_HOLDINGS, o.symbol, qty),
+            (ledger.CUSTODIAN_CLEARING, o.symbol, -qty),
+            (ledger.CUSTODIAN_CLEARING, ledger.USD, cash),
+            (ledger.CUSTOMER_CASH, ledger.USD, -cash),
+        ],
+        external_ref=ev.payload["activity_id"],
+        meta={"event_id": ev.id},
+    )
+    o.status, o.filled_qty, o.filled_avg_price, o.filled_at, o.journal_id = "filled", qty, price, ev.occurred_at, j.id
+    ev.journal_ids = [j.id]
+    ev.status = "processed"

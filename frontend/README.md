@@ -10,14 +10,13 @@ npm run build   # type check + production build
 npm run lint
 ```
 
-## Mock backend (temporary)
+## Backend
 
-Until the FastAPI service exists, all data comes from `src/api/mock.ts`, an in-browser fake
-API with the same function names and response types (`src/api/types.ts`) the real `/api`
-client will have. To switch over, replace `mockApi` in `src/api/hooks.ts`. Mock state lives
-in `sessionStorage`; the **Reset demo** button in the header restores the starting story.
+All data comes from the FastAPI service in `../backend` through `src/api/http.ts`. Requests
+go to the same-origin `/api`, which Vite proxies to `http://localhost:8000` (start the API
+first: `cd ../backend && uv run backend`). The **Reset demo data** link re-seeds the API.
 
-Demo logins (mock): `customer@corgi.demo` / `demo1234`, `ops@corgi.demo` / `demo1234`.
+Demo logins: `customer@corgi.demo` / `demo1234`, `ops@corgi.demo` / `demo1234`.
 
 Demo flow: sign in as the customer → see the October return (v1, 2.06%) → log out → sign in
 as ops → Reconciliation shows a $7.63 cash mismatch → Events: apply the late BND dividend

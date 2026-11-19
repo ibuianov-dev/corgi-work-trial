@@ -1,11 +1,35 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { mockApi as api } from "./mock"
+import { api } from "./http"
+import type { Order, Portfolio } from "./types"
 
-// One hook per endpoint. Swap `mockApi` for a real fetch("/api/...") client later.
+// One hook per endpoint. Mutations invalidate everything: the data set is tiny and
+// a single change (e.g. a correction) touches portfolio, history and statements at once.
+
+const OPEN: Order["status"][] = ["new", "accepted", "partially_filled"]
+const POLL_MS = 3000
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: api.me, retry: false })
-export const usePortfolio = () => useQuery({ queryKey: ["portfolio"], queryFn: api.portfolio })
-export const useOrders = () => useQuery({ queryKey: ["orders"], queryFn: api.orders })
+
+/** Polls while a deposit is pending or orders are open, so status changes show up on their own. */
+export const usePortfolio = () =>
+  useQuery({
+    queryKey: ["portfolio"],
+    queryFn: api.portfolio,
+    refetchInterval: (q) => {
+      const p = q.state.data as Portfolio | undefined
+      if (!p) return false
+      if (Number(p.reserved_cash) !== 0) return POLL_MS // orders fill in seconds
+      return p.pending_deposits.length > 0 ? POLL_MS * 5 : false // deposits take longer
+    },
+  })
+
+export const useOrders = () =>
+  useQuery({
+    queryKey: ["orders"],
+    queryFn: api.orders,
+    refetchInterval: (q) => ((q.state.data as Order[] | undefined)?.some((o) => OPEN.includes(o.status)) ? POLL_MS : false),
+  })
+
 export const useTransactions = () => useQuery({ queryKey: ["transactions"], queryFn: api.transactions })
 export const useStatements = () => useQuery({ queryKey: ["statements"], queryFn: api.statements })
 export const useEvents = () => useQuery({ queryKey: ["events"], queryFn: api.events })
@@ -17,7 +41,10 @@ export function useLogin() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ email, password }: { email: string; password: string }) => api.login(email, password),
-    onSuccess: () => qc.invalidateQueries(),
+    onSuccess: (user) => {
+      qc.clear()
+      qc.setQueryData(["me"], user)
+    },
   })
 }
 

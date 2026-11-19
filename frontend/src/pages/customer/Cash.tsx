@@ -31,7 +31,7 @@ export default function Cash() {
         <>
           <div>
             <Figure label="Available to invest" value={money(p.available_cash)} large />
-            {p.reserved_cash !== "0.00" && (
+            {Number(p.reserved_cash) !== 0 && (
               <p className="text-sm text-muted-foreground">{money(p.reserved_cash)} reserved for open orders</p>
             )}
           </div>

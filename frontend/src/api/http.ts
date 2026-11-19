@@ -1,0 +1,69 @@
+// Real API client. Always same-origin `/api` (Vite proxy in dev, Vercel rewrite in prod),
+// so the HttpOnly auth cookie stays first-party. The browser sends it; we never touch it.
+
+import type {
+  Correction,
+  ExternalEvent,
+  Ledger,
+  Order,
+  Portfolio,
+  Reconciliation,
+  Statement,
+  Transaction,
+  Transfer,
+  User,
+} from "./types"
+
+export class ApiError extends Error {
+  status: number
+  code: string
+  constructor(status: number, code: string, message: string) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
+}
+
+async function request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      credentials: "include",
+      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError(0, "network_error", "Can't reach the server. Is the API running?")
+  }
+  if (res.status === 204) return null as T
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    throw new ApiError(res.status, data?.error?.code ?? "http_error", data?.error?.message ?? `Request failed (${res.status}).`)
+  }
+  return data as T
+}
+
+const get = <T,>(path: string) => request<T>("GET", path)
+const post = <T,>(path: string, body?: unknown) => request<T>("POST", path, body)
+
+export const api = {
+  login: (email: string, password: string) => post<User>("/auth/login", { email, password }),
+  logout: () => post<null>("/auth/logout"),
+  me: () => get<User>("/me"),
+
+  portfolio: () => get<Portfolio>("/portfolio"),
+  orders: () => get<Order[]>("/orders"),
+  transactions: () => get<Transaction[]>("/transactions"),
+  statements: () => get<Statement[]>("/statements"),
+  deposit: (amount: string) => post<Transfer>("/deposits", { amount }),
+  invest: (amount: string) => post<Order[]>("/invest", { amount }),
+
+  events: () => get<ExternalEvent[]>("/ops/events"),
+  corrections: () => get<Correction[]>("/ops/corrections"),
+  reconciliation: () => get<Reconciliation>("/ops/reconciliation"),
+  ledger: () => get<Ledger>("/ops/ledger"),
+  applyDividend: (eventId: string, reason: string) => post<Correction>(`/ops/events/${eventId}/apply`, { reason }),
+
+  resetDemo: () => post<null>("/dev/reset"),
+}
