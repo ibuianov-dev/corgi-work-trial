@@ -61,7 +61,7 @@ Moved from in-memory storage to Postgres on Supabase, so now every request runs 
 
 Now I've got the working app for both roles. Next step is to integrate sandboxes.
 
-## Nov 19, 6:52 PM: Alpaca Broker API
+## Nov 18, 6:52 PM: Alpaca Broker API
 Integrated the Alpaca Broker API sandbox. I went with the Broker API instead of the paper trading API, because paper trading is just one pre-funded account with no transfers, so I couldn't show a deposit going from pending to available. The demo customer's account is now opened through Alpaca's API with fictional data and a test bank linked, and every new deposit and investment actually goes through Alpaca. A test deposit took about 5 minutes to complete in the sandbox before the money showed up as available, and orders only fill during market hours, so after 4pm ET they just sit as accepted until the next open. The October history and the late dividend stay simulated on purpose, since the sandbox can't backdate activity or produce dividends, and reconciliation now compares my ledger with both sources and labels which one each line came from. Every call to Alpaca is logged with personal data and bank numbers masked, and ops can export that log as evidence for the submission (resetting the demo data keeps it).
 
 Next step is Plaid integration
@@ -69,8 +69,16 @@ Next step is Plaid integration
 ## Nov 18, 8:10 PM: Plaid
 Integrated the Plaid sandbox so now the customer links a bank through Plaid Link every deposit checks the bank's real balance first and the linked account becomes the funding source at Alpaca through a processor token. The interesting part was that Alpaca rejected the bank about 20 seconds after accepting it because it checks that the bank owner's name matches the account holder and Plaid's default test user isn't Alex Rivera. So the demo uses a custom Plaid sandbox user named Alex Rivera with $25,000 in checking which Alpaca approves in about half a minute. If someone links a different bank anyway, the app waits for Alpaca's decision and falls back to Alpaca's test bank on its own instead of leaving deposits stuck. With Alpaca and Plaid both live, the sandbox integrations requirement is covered.
 
-## Nov 19, 8:48 PM: Frontend update and live tests
+## Nov 18, 8:48 PM: Frontend update and live tests
 Updated the frontend to make it obvious what actions are simulated and for which third party APIs are used and how to switch between these two options in the app. Also did some testing on Plaid and Alpaca in real app. Suspect a couple of things to fix with them.
 
-## Nov 20, 9:56 PM: Fixes from live testing
+## Nov 18, 9:56 PM: Fixes from live testing
 Live testing found that every buy was posted twice, because the page loads two things in parallel and both requests processed the same fill (the in-memory version had a lock that hid this). Fixed with a per-account database lock, fill ids derived from the order and a unique index allowing one fill journal per order, plus a concurrency test. Alpaca's "Populate sandbox" closed the demo account, so setup now reopens it automatically, and the Plaid fallback now waits for Alpaca's approval instead of showing ready too early. The demo now starts at $0 cash so all new money is live, which moved October to 2.57% → 2.68% ($10.17 dividend). Ops got a form to report a late dividend, a statements view, and clickable links to every supporting record. Deposits, investments and corrections now also require an idempotency key stored in the same transaction as the money movement, so a retry replays the first response instead of moving money twice, and the key doubles as Alpaca's order id. The one gap is deposits at Alpaca, since its transfers API takes no client id, so a crash right after Alpaca accepts a deposit leaves an orphan transfer that reconciliation flags.
+
+## Nov 18, 18 12:27: Finished backend and things to add
+Okay I got the main objective. The application is done but there are some points I would like to do before submitting the application:
+- Switch to webhooks from polling
+- Add different model portfolios a customer can choose
+- Test the security even deeper. Add API tests, integration tests, e2e tests
+- Redesign and polish frontend/UI
+

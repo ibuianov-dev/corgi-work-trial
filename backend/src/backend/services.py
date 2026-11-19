@@ -115,6 +115,14 @@ def link_bank(
     institution = plaid.institution_name(access_token)
 
     method, relationship_id = "simulated", None
+    if c.alpaca is not None and c.at_alpaca(account) is None:
+        # Alpaca is configured but points at a different account than the seeded one (e.g. the
+        # server started before ALPACA_ACCOUNT_ID changed). Linking would silently stay simulated.
+        raise ApiError(
+            409,
+            "custodian_account_mismatch",
+            "The server's ALPACA_ACCOUNT_ID doesn't match this account. Restart the API and reset the demo data.",
+        )
     if client := c.at_alpaca(account):
         status = client.get_account(account.broker_account_id).get("status")
         if status != "ACTIVE":
