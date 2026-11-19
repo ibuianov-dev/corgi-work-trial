@@ -99,6 +99,8 @@ def apply_reported_dividend(s: Store, event_id: str, *, actor: str, reason: str,
     ev = s.events.get(event_id)
     if ev is None or ev.type != "dividend.reported":
         raise ApiError(404, "not_found", "Dividend report not found.")
+    s.lock_account(ev.account_id)
+    s.session.refresh(ev)  # re-read after the lock: a concurrent apply may have just processed it
     if ev.status != "pending_review":
         raise ApiError(409, "already_processed", "This report was already applied.")
     if not reason.strip():

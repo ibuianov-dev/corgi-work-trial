@@ -94,18 +94,20 @@ class FakeBroker:
     def _advance(self, now: datetime) -> None:
         """Settle/fill everything that has come due."""
         due = self._s.session.scalars(
-            select(SimPending).where(SimPending.due_at <= now).order_by(SimPending.due_at, SimPending.id)
+            select(SimPending)
+            .where(SimPending.due_at <= now)
+            .order_by(SimPending.due_at, SimPending.id)
+            .with_for_update(skip_locked=True)  # a concurrent request never processes the same item
         ).all()
         for p in due:
             if p.kind == "transfer":
-                act = SimActivity(
-                    self._id("act"), p.broker_account_id, "CSD", p.due_at, p.due_at, p.amount, ref_id=p.id
-                )
+                # Id derived from the transfer: processing it twice would collide on the primary key.
+                act = SimActivity(f"act_{p.id}", p.broker_account_id, "CSD", p.due_at, p.due_at, p.amount, ref_id=p.id)
             else:
                 assert p.symbol is not None
                 price = self._price_on(p.symbol, business_date(p.due_at))
                 act = SimActivity(
-                    self._id("act"),
+                    f"act_{p.id}",  # derived from the order, like above
                     p.broker_account_id,
                     "FILL",
                     p.due_at,

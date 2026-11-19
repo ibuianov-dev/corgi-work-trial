@@ -123,3 +123,50 @@ def test_evening_pacific_deposit_is_dated_on_the_us_business_day(seeded):
     services.sync(s, c, evening_pt + timedelta(minutes=1))
     settled = next(e for e in s.events.values() if e.payload.get("transfer_id") == t.external_id)
     assert s.journals[settled.journal_ids[0]].effective_date == date(2026, 11, 18)
+
+
+def test_concurrent_polls_post_each_fill_exactly_once():
+    """Regression: the UI loads portfolio and orders in parallel; both requests polled the custodian
+    and the same fills were posted twice. Each fill must hit the ledger once."""
+    import threading
+
+    from backend.runtime import get_custodians, reset
+    from backend.store import DB
+
+    reset()
+    with DB.tx() as s:
+        placed = [o.id for o in services.invest(s, get_custodians(s), s.accounts["A-1"], D("100.00"), NOW)]
+
+    barrier, errors = threading.Barrier(4), []
+
+    def poll() -> None:
+        try:
+            with DB.tx() as s:
+                barrier.wait()
+                services.sync(s, get_custodians(s), NOW + timedelta(seconds=10))
+        except Exception as e:  # pragma: no cover - surfaced below
+            errors.append(e)
+
+    threads = [threading.Thread(target=poll) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert not errors
+    with DB.tx() as s:
+        fills = [j for j in s.journals.values() if j.kind == "buy_fill" and j.origin_id in placed]
+        assert len(fills) == 3
+        assert ledger.balance(s, "A-1", ledger.CUSTOMER_CASH) == D("2900.00")
+
+
+def test_a_second_fill_report_for_the_same_order_is_not_posted(seeded):
+    s, c = seeded
+    [o, *_] = services.invest(s, c, s.accounts["A-1"], D("100.00"), NOW)
+    services.sync(s, c, NOW + timedelta(seconds=10))
+    first = s.events[next(e.id for e in s.events.values() if e.payload.get("order_id") == o.broker_order_id)]
+    dup = to_event(c.sim.activities(s.accounts["A-1"].broker_account_id, NOW + timedelta(seconds=10))[-1], "A-1")
+    dup.external_id, dup.payload = "another-report", {**first.payload, "activity_id": "another-report"}
+    ev, created = ingest(s, dup, NOW + timedelta(seconds=11))
+    assert created and ev.status == "pending_review" and not ev.journal_ids
+    assert len([j for j in s.journals.values() if j.origin_id == o.id]) == 1

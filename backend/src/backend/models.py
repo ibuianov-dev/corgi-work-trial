@@ -24,6 +24,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     event,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, MappedAsDataclass, mapped_column, relationship
@@ -236,6 +237,13 @@ class Journal(Base):
     meta: Mapped[dict[str, str]] = mapped_column(JSONB, default_factory=dict)
     __table_args__ = (
         CheckConstraint("origin_type in ('external_event', 'order_fill', 'correction')", name="ck_journals_origin"),
+        # One fill journal per order, enforced by the database too.
+        Index(
+            "uq_journals_one_fill_per_order",
+            "origin_id",
+            unique=True,
+            postgresql_where=text("origin_type = 'order_fill'"),
+        ),
         Index("ix_journals_account_effective", "account_id", "effective_date"),
     )
 

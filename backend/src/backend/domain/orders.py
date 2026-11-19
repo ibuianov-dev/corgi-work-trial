@@ -103,6 +103,9 @@ def _post_fill(s: Store, o: Order, ev: ExternalEvent, now: datetime) -> None:
 def on_order_filled(s: Store, ev: ExternalEvent, now: datetime) -> None:
     if (o := _order_for(s, ev)) is None:
         return
+    if o.journal_id is not None:  # one fill journal per order: a second fill report needs a human
+        ev.status = "pending_review"
+        return
     _post_fill(s, o, ev, now)
     o.status = "filled"  # no longer open, so its cash reservation is released
     ev.status = "processed"
@@ -120,7 +123,7 @@ def on_order_closed(s: Store, ev: ExternalEvent, now: datetime) -> None:
     """Canceled / expired / rejected. Posts any partial fill; the rest of the reservation is released."""
     if (o := _order_for(s, ev)) is None:
         return
-    if "qty" in ev.payload:
+    if "qty" in ev.payload and o.journal_id is None:
         _post_fill(s, o, ev, now)
     o.status = "rejected" if ev.payload.get("status") == "rejected" else "canceled"
     ev.status = "processed"

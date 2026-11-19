@@ -29,6 +29,7 @@ SIM_BANK = ("First Platypus Bank", "Simulated Checking", "0000", "simulated:plai
 def sync(s: Store, c: Custodians, now: datetime) -> None:
     """Poll the custodians for every account (the polling integration, run on read)."""
     for account in s.accounts.values():
+        s.lock_account(account.id)
         poll_custodian(s, c.sim, account, now)  # seeded history + simulated dividends
         if client := c.at_alpaca(account):
             poll_alpaca(s, client, account, now)
@@ -59,6 +60,7 @@ def _refresh_bank_link(client: alpaca.AlpacaClient, account: Account) -> None:
 def deposit(
     s: Store, c: Custodians, account: Account, amount: Decimal, now: datetime, plaid: PlaidClient | None = None
 ) -> Transfer:
+    s.lock_account(account.id)
     funding.validate_deposit(amount)
     bank = account.bank
     if plaid and bank and bank.source == plaid.source and bank.plaid_access_token and bank.plaid_account_id:
@@ -95,6 +97,7 @@ def link_bank(
 ) -> BankLink:
     """Plaid Link result → linked bank, and (when the account is live at Alpaca) the ACH
     relationship that lets Alpaca pull deposits from it."""
+    s.lock_account(account.id)
     exchanged = plaid.exchange_public_token(public_token)
     access_token = exchanged["access_token"]
     details = plaid.account(access_token, plaid_account_id)
@@ -184,6 +187,7 @@ def use_simulated_bank(s: Store, account: Account, now: datetime) -> BankLink:
 
 
 def invest(s: Store, c: Custodians, account: Account, amount: Decimal, now: datetime) -> list[Order]:
+    s.lock_account(account.id)  # two concurrent invests can't both pass the cash check
     client = c.live(account)
     if client and amount > (live := live_available_cash(s, client, account)):
         raise ApiError(

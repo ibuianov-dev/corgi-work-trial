@@ -58,7 +58,7 @@ def on_transfer_settled(s: Store, ev: ExternalEvent, now: datetime) -> None:
         ev.status = "pending_review"  # custodian knows a transfer we don't: ops must look
         return
     amount = D(ev.payload["amount"])
-    if amount != t.amount:
+    if t.status == "settled" or amount != t.amount:  # already settled, or amounts disagree: ops looks
         ev.status = "pending_review"
         return
     account = s.accounts[t.account_id]

@@ -101,6 +101,12 @@ class Store:
     def next_id(self, prefix: str, start: int = 1) -> str:
         return f"{prefix}-{self.next_number(prefix, start)}"
 
+    def lock_account(self, account_id: str) -> None:
+        """Serialize work on one account until this transaction ends (Postgres advisory lock).
+        Two concurrent requests polling the custodian would otherwise both process the same
+        settlement or fill."""
+        self.session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"account:{account_id}"})
+
     def event_by_key(self, source: str, external_id: str) -> ExternalEvent | None:
         return self.session.scalar(
             select(ExternalEvent).where(ExternalEvent.source == source, ExternalEvent.external_id == external_id)

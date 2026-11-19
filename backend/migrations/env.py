@@ -23,9 +23,13 @@ target_metadata = Base.metadata
 
 def _url() -> str:
     # Tests (and one-off runs) can pass -x url=...; otherwise read backend/.env.
-    url = context.get_x_argument(as_dictionary=True).get("url") or get_settings().database_url_direct
+    st = get_settings()
+    url = context.get_x_argument(as_dictionary=True).get("url") or st.database_url_direct
+    if not url and ":6543/" in st.database_url:
+        # Supabase: the session pooler (DDL-safe) is the transaction pooler's URL on port 5432.
+        url = st.database_url.replace(":6543/", ":5432/")
     if not url:
-        raise RuntimeError("DATABASE_URL_DIRECT is not set (see backend/.env.example).")
+        raise RuntimeError("Set DATABASE_URL_DIRECT (or a Supabase DATABASE_URL on :6543) in backend/.env.")
     return sqlalchemy_url(url)
 
 
