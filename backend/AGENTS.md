@@ -59,7 +59,8 @@ backend/
       schemas.py              request/response bodies; mirrors frontend/src/api/types.ts
       presenters.py           records → response schemas for views that join several records
   tests/                      pytest on a local Postgres in Docker (never Supabase); no network:
-                              Alpaca and Plaid are in-memory fakes
+                              Alpaca and Plaid are in-memory fakes. test_migrations.py keeps
+                              store.SCHEMA_REVISION equal to the newest migration
 ```
 
 

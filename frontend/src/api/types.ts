@@ -122,7 +122,15 @@ export interface StatementVersion {
   computed_at: string
   first_viewed_at: string | null
   supersedes_id: string | null
-  correction: { id: string; event_id: string; created_by: string; created_at: string; reason: string } | null
+  correction: {
+    id: string
+    type: string
+    event_id: string | null // null for a journal reversal started from the ledger
+    event_source: string | null
+    created_by: string
+    created_at: string
+    reason: string
+  } | null
   inputs: StatementInputs
 }
 

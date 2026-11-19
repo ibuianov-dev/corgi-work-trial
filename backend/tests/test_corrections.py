@@ -245,6 +245,8 @@ def test_ops_routes_for_resolving_and_reversing(client):
     assert client.post(url, json={"action": "dismiss", "reason": "x"}).status_code == 400  # no Idempotency-Key
     r = client.post(url, json={"action": "apply", "reason": "Late BND dividend"}, headers=key())
     assert r.status_code == 200 and r.json()["type"] == "late_dividend"
+    applied = client.get("/api/ops/statements").json()[0]["versions"][-1]["correction"]
+    assert applied["event_id"] == ev["id"] and applied["event_source"] == "simulated:alpaca"
 
     ledger_ = client.get("/api/ops/ledger").json()
     target = next(j for j in ledger_["journals"] if j["kind"] == "dividend_ex_date")
@@ -257,7 +259,15 @@ def test_ops_routes_for_resolving_and_reversing(client):
     corrections_ = client.get("/api/ops/corrections").json()
     assert [c["type"] for c in corrections_][:2] == ["reversal", "late_dividend"]
 
+    # The reversal re-versions October (v3); both statements pages must still load and show it.
+    [october] = client.get("/api/ops/statements").json()
+    assert [(v["version"], v["return"]) for v in october["versions"]] == [(1, "0.02568209"), (3, "0.02568209")]
+    ref = october["versions"][-1]["correction"]
+    assert ref["type"] == "reversal" and ref["event_id"] is None and ref["event_source"] is None
+
     login(client, "customer")
+    statements = client.get("/api/statements")
+    assert statements.status_code == 200 and statements.json()[0]["versions"][-1]["correction"]["type"] == "reversal"
     assert (
         client.post(f"/api/ops/journals/{target['id']}/reverse", json={"reason": "x"}, headers=key()).status_code == 403
     )

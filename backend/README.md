@@ -113,7 +113,7 @@ migrations/          Alembic (runs over DATABASE_URL_DIRECT)
 
 | Role | Method | Path |
 |---|---|---|
-| any | POST | `/api/auth/login`, `/api/auth/logout` · GET `/api/me`, `/api/health` |
+| any | POST | `/api/auth/login`, `/api/auth/logout` · GET `/api/me`, `/api/health` (503 when the database is behind the code's `SCHEMA_REVISION`) |
 | customer | GET | `/api/portfolio`, `/api/orders`, `/api/transactions`, `/api/statements` |
 | customer | POST | `/api/statements/seen` (the statements page records the first time each version was shown; GETs never write it) |
 | customer | POST | `/api/deposits`, `/api/invest` (`{"amount": "250.00"}`, header `Idempotency-Key` required) |

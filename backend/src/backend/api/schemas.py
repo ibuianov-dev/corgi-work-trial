@@ -208,7 +208,9 @@ class StatementInputsOut(Schema):
 
 class CorrectionRefOut(Schema):
     id: str
-    event_id: str
+    type: str  # late_dividend | dividend_custodian_amount | accepted_deposit(_amount) | reversal
+    event_id: str | None  # None for a journal reversal started from the ledger
+    event_source: str | None  # where that event came from (alpaca, simulated:alpaca, ...)
     created_by: str
     created_at: datetime
     reason: str

@@ -78,7 +78,8 @@ project** (same domain, so the HttpOnly login cookie is first-party), on **Postg
 - **Concurrency:** a per-account Postgres lock serializes polling and money movement, and a unique index allows one fill journal per order.
 - **Idempotency keys** on deposits, investments and corrections: a retried request replays the stored response instead of moving money twice. For orders, the key is also Alpaca's `client_order_id`.
 - **Reconciliation** compares our ledger with the custodians' own records (cash, positions, each transaction). Differences are resolved through corrections that record who, when and why.
-- **Tests:** 98 backend tests on a real Postgres, covering zero-sum journals, Modified Dietz against hand-computed values, dedupe, the late-dividend flow, ops corrections and reversals, Plaid webhook signatures, concurrency and idempotency. No network in tests.
+- **Tests:** backend tests on a real Postgres (`make test`), covering zero-sum journals, Modified Dietz against hand-computed values, dedupe, the late-dividend flow, ops corrections and reversals (and the statements pages after them), Plaid webhook signatures, concurrency, idempotency and a database that's behind the code. No network in tests.
+- **Deploys don't migrate:** run `cd backend && uv run alembic upgrade head` against Supabase before pushing a schema change. Until then `/api/health` returns 503 and pages say the database needs a migration instead of failing with a bare error.
 
 ## Known gaps
 

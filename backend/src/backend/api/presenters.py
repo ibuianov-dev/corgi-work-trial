@@ -75,7 +75,13 @@ def _version_out(s: Store, v: StatementVersion) -> StatementVersionOut:
     if v.correction_id:
         c = s.corrections[v.correction_id]
         correction = CorrectionRefOut(
-            id=c.id, event_id=c.event_id, created_by=c.created_by, created_at=c.created_at, reason=c.reason
+            id=c.id,
+            type=c.type,
+            event_id=c.event_id,
+            event_source=s.events[c.event_id].source if c.event_id else None,
+            created_by=c.created_by,
+            created_at=c.created_at,
+            reason=c.reason,
         )
     return StatementVersionOut(
         id=v.id,

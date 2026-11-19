@@ -32,6 +32,11 @@ from backend.models import (
     User,
 )
 
+# The Alembic revision this code needs (the newest file in migrations/versions). Vercel deploys
+# don't run migrations, so /api/health compares this with the database and reports a mismatch.
+# tests/test_migrations.py fails if a new migration is added without updating it.
+SCHEMA_REVISION = "c3f9a7e2b6d4"
+
 
 class Table[T]:
     """Dict-like view over one table, cached for the life of the transaction.
@@ -141,6 +146,12 @@ class Store:
 
     def account_for_user(self, user_id: str) -> Account | None:
         return self.session.scalar(select(Account).where(Account.user_id == user_id))
+
+    def schema_revision(self) -> str | None:
+        """The Alembic revision the database is at (None before the first migration)."""
+        if self.session.scalar(text("SELECT to_regclass('alembic_version')")) is None:
+            return None
+        return self.session.scalar(text("SELECT version_num FROM alembic_version"))
 
     def is_empty(self) -> bool:
         return not self.session.scalar(select(func.count()).select_from(User))

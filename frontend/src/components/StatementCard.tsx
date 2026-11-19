@@ -30,9 +30,16 @@ export function StatementCard({ s, audience }: { s: Statement; audience: "custom
               )}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Supporting records: custodian report <Ref id={latest.correction.event_id} />{" "}
-              <SourceBadge source="simulated:alpaca" /> · correction <Ref id={latest.correction.id} /> · new ledger
-              entries <Refs ids={newJournals} />
+              Supporting records:{" "}
+              {latest.correction.event_id ? (
+                <>
+                  custodian report <Ref id={latest.correction.event_id} />{" "}
+                  {latest.correction.event_source && <SourceBadge source={latest.correction.event_source} />}
+                </>
+              ) : (
+                "ledger reversal by ops (no custodian report)"
+              )}{" "}
+              · correction <Ref id={latest.correction.id} /> · new ledger entries <Refs ids={newJournals} />
             </p>
           </div>
         )}

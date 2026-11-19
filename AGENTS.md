@@ -66,6 +66,10 @@ first-party, production needs no CORS, and webhooks have a stable public URL. Th
 long-running process (each request is one function call, 30 s max). Anything without a
 webhook is therefore polled on read, never by a background worker or a held-open stream.
 The Vite dev server proxies `/api` to `localhost:8000`, so local matches production.
+**A deploy doesn't run migrations.** Run `cd backend && uv run alembic upgrade head` against
+Supabase before pushing code that needs a schema change. `/api/health` returns 503 (and any
+request that hits a missing column says `database_behind`) until the database matches
+`SCHEMA_REVISION` in `store.py`. A new migration must update that constant (a test checks).
 
 ## Non-negotiable financial invariants
 
