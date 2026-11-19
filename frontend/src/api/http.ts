@@ -26,13 +26,16 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+async function request<T>(method: "GET" | "POST", path: string, body?: unknown, idempotencyKey?: string): Promise<T> {
   let res: Response
   try {
     res = await fetch(`/api${path}`, {
       method,
       credentials: "include",
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      headers: {
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch {
@@ -48,6 +51,8 @@ async function request<T>(method: "GET" | "POST", path: string, body?: unknown):
 
 const get = <T,>(path: string) => request<T>("GET", path)
 const post = <T,>(path: string, body?: unknown) => request<T>("POST", path, body)
+/** Money-moving POST: the same key on a retry replays the first response instead of moving money twice. */
+const postOnce = <T,>(path: string, body: unknown, idempotencyKey: string) => request<T>("POST", path, body, idempotencyKey)
 
 export const api = {
   login: (email: string, password: string) => post<User>("/auth/login", { email, password }),
@@ -58,8 +63,8 @@ export const api = {
   orders: () => get<Order[]>("/orders"),
   transactions: () => get<Transaction[]>("/transactions"),
   statements: () => get<Statement[]>("/statements"),
-  deposit: (amount: string) => post<Transfer>("/deposits", { amount }),
-  invest: (amount: string) => post<Order[]>("/invest", { amount }),
+  deposit: (amount: string, key: string) => postOnce<Transfer>("/deposits", { amount }, key),
+  invest: (amount: string, key: string) => postOnce<Order[]>("/invest", { amount }, key),
   useSimulatedBank: () => post<BankLink>("/bank/simulated"),
   createLinkToken: () => post<{ link_token: string; expiration: string }>("/plaid/link-token"),
   linkBank: (publicToken: string, accountId: string) =>
@@ -73,7 +78,8 @@ export const api = {
   reportDividend: (body: { symbol: string; ex_date: string; pay_date: string; rate_per_share: string }) =>
     post<ExternalEvent>("/dev/custodian/dividends", body),
   integrationLog: () => get<IntegrationLogEntry[]>("/ops/integration-log?limit=500"),
-  applyDividend: (eventId: string, reason: string) => post<Correction>(`/ops/events/${eventId}/apply`, { reason }),
+  applyDividend: (eventId: string, reason: string, key: string) =>
+    postOnce<Correction>(`/ops/events/${eventId}/apply`, { reason }, key),
 
   resetDemo: () => post<null>("/dev/reset"),
 }

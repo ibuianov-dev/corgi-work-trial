@@ -1,4 +1,7 @@
-from fastapi import APIRouter
+from typing import Annotated
+
+from fastapi import APIRouter, Header
+from fastapi.responses import JSONResponse
 
 from backend import services
 from backend.api.presenters import statement_out, transactions_out
@@ -17,6 +20,7 @@ from backend.auth import CustomerUser, own_account
 from backend.clock import business_date
 from backend.domain import ledger, orders, returns
 from backend.domain.valuation import price_on, value_account
+from backend.idempotency import require_key, run_once
 from backend.money import ZERO, parse_amount
 from backend.runtime import get_custodians, now, plaid_client
 from backend.store import DB
@@ -116,19 +120,44 @@ def get_statements(user: CustomerUser) -> list[StatementOut]:
         return out
 
 
+IdempotencyHeader = Annotated[str | None, Header(alias="Idempotency-Key")]
+
+
 @router.post("/deposits", response_model=TransferOut, status_code=201)
-def create_deposit(body: AmountIn, user: CustomerUser) -> TransferOut:
+def create_deposit(body: AmountIn, user: CustomerUser, idempotency_key: IdempotencyHeader = None) -> JSONResponse:
+    """Money movement: requires an Idempotency-Key; a retry with the same key replays the response."""
+    key = require_key(idempotency_key)
     amount = parse_amount(body.amount)
     with DB.tx() as s:
-        transfer = services.deposit(s, get_custodians(s), own_account(s, user), amount, now(), plaid_client())
-        return TransferOut.model_validate(transfer)
+        account = own_account(s, user)
+        s.lock_account(account.id)  # before the key lookup, so concurrent duplicates serialize
+
+        def deposit() -> TransferOut:
+            transfer = services.deposit(s, get_custodians(s), account, amount, now(), plaid_client())
+            return TransferOut.model_validate(transfer)
+
+        return run_once(
+            s, user_id=user.id, key=key, endpoint="POST /api/deposits", body=body.model_dump(),
+            operation=deposit, status_code=201,
+        )  # fmt: skip
 
 
 @router.post("/invest", response_model=list[OrderOut], status_code=201)
-def create_investment(body: AmountIn, user: CustomerUser) -> list[OrderOut]:
+def create_investment(body: AmountIn, user: CustomerUser, idempotency_key: IdempotencyHeader = None) -> JSONResponse:
+    """Money movement: requires an Idempotency-Key, which also becomes the custodian's client order id."""
+    key = require_key(idempotency_key)
     amount = parse_amount(body.amount)
     with DB.tx() as s:
-        t = now()
-        services.sync(s, get_custodians(s), t)
-        placed = services.invest(s, get_custodians(s), own_account(s, user), amount, t)
-        return [OrderOut.model_validate(o) for o in placed]
+        account = own_account(s, user)
+        s.lock_account(account.id)
+
+        def invest() -> list[OrderOut]:
+            t = now()
+            c = get_custodians(s)
+            services.sync(s, c, t)
+            return [OrderOut.model_validate(o) for o in services.invest(s, c, account, amount, t, key)]
+
+        return run_once(
+            s, user_id=user.id, key=key, endpoint="POST /api/invest", body=body.model_dump(),
+            operation=invest, status_code=201,
+        )  # fmt: skip

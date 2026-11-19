@@ -197,7 +197,9 @@ def use_simulated_bank(s: Store, account: Account, now: datetime) -> BankLink:
     return bank
 
 
-def invest(s: Store, c: Custodians, account: Account, amount: Decimal, now: datetime) -> list[Order]:
+def invest(
+    s: Store, c: Custodians, account: Account, amount: Decimal, now: datetime, idempotency_key: str | None = None
+) -> list[Order]:
     s.lock_account(account.id)  # two concurrent invests can't both pass the cash check
     client = c.live(account)
     if client and amount > (live := live_available_cash(s, client, account)):
@@ -207,7 +209,9 @@ def invest(s: Store, c: Custodians, account: Account, amount: Decimal, now: date
             f"Only ${max(live, ZERO):,.2f} is held at Alpaca (live). Deposit from your Plaid bank first, "
             "or switch to the simulated bank to invest the simulated balance.",
         )
-    placed = orders.create_orders(s, account.id, amount, now, client.source if client else c.sim.source)
+    placed = orders.create_orders(
+        s, account.id, amount, now, client.source if client else c.sim.source, idempotency_key
+    )
     for o in placed:
         if client:
             resp = client.submit_order(account.broker_account_id, o.symbol, o.notional, o.client_order_id)

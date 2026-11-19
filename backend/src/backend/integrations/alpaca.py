@@ -75,6 +75,14 @@ class AlpacaClient:
         self._log = log
 
     def _call(self, method: str, path: str, *, json: Any = None, params: dict | None = None) -> Any:
+        status, body = self._send(method, path, json=json, params=params)
+        if status >= 400:
+            detail = body.get("message") if isinstance(body, dict) else None
+            raise ApiError(502, "custodian_error", f"Alpaca rejected the request ({status}): {detail or 'error'}")
+        return body
+
+    def _send(self, method: str, path: str, *, json: Any = None, params: dict | None = None) -> tuple[int, Any]:
+        """One logged HTTP call; returns (status, body) without raising on 4xx/5xx."""
         try:
             r = self._http.request(method, path, json=json, params=params)
         except httpx.HTTPError as e:
@@ -85,12 +93,7 @@ class AlpacaClient:
         except ValueError:
             body = {"text": r.text[:500]}
         self._write_log(method, path, r.status_code, {"request": json or params, "response": body})
-        if r.status_code >= 400:
-            detail = body.get("message") if isinstance(body, dict) else None
-            raise ApiError(
-                502, "custodian_error", f"Alpaca rejected the request ({r.status_code}): {detail or 'error'}"
-            )
-        return body
+        return r.status_code, body
 
     def _write_log(self, method: str, path: str, status: int | None, body: dict[str, Any]) -> None:
         if self._log:
@@ -141,9 +144,12 @@ class AlpacaClient:
     # ---- trading -------------------------------------------------------------------
 
     def submit_order(self, account_id: str, symbol: str, notional: Decimal, client_order_id: str) -> dict:
-        return self._call(
+        """Idempotent: client_order_id is ours and stable across retries. If Alpaca already has an
+        order with it (we sent it before but never recorded the reply), adopt that order."""
+        path = f"/v1/trading/accounts/{account_id}/orders"
+        status, body = self._send(
             "POST",
-            f"/v1/trading/accounts/{account_id}/orders",
+            path,
             json={
                 "symbol": symbol,
                 "notional": fmt(notional),
@@ -152,6 +158,19 @@ class AlpacaClient:
                 "time_in_force": "day",
                 "client_order_id": client_order_id,
             },
+        )
+        if status == 422 and "client_order_id must be unique" in str(body):
+            return self.order_by_client_id(account_id, client_order_id)
+        if status >= 400:
+            detail = body.get("message") if isinstance(body, dict) else None
+            raise ApiError(502, "custodian_error", f"Alpaca rejected the order ({status}): {detail or 'error'}")
+        return body
+
+    def order_by_client_id(self, account_id: str, client_order_id: str) -> dict:
+        return self._call(
+            "GET",
+            f"/v1/trading/accounts/{account_id}/orders:by_client_order_id",
+            params={"client_order_id": client_order_id},
         )
 
     def get_order(self, account_id: str, order_id: str) -> dict:

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react"
 import { Link } from "react-router"
+import { useIdempotencyKey } from "@/lib/useIdempotencyKey"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -12,10 +13,11 @@ export default function Invest() {
   const orders = useOrders()
   const invest = useInvest()
   const [amount, setAmount] = useState("")
+  const [key, rotateKey] = useIdempotencyKey()
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    invest.mutate(amount, { onSuccess: () => setAmount("") })
+    invest.mutate({ amount, key }, { onSuccess: () => { setAmount(""); rotateKey() } })
   }
 
   return (
@@ -48,7 +50,7 @@ export default function Invest() {
               </Link>
             </div>
             <form onSubmit={submit} className="flex max-w-sm gap-2">
-              <Input placeholder="0.00" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              <Input placeholder="0.00" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); rotateKey() }} />
               <Button type="submit" disabled={invest.isPending}>Invest</Button>
             </form>
             <p className="text-sm text-muted-foreground">

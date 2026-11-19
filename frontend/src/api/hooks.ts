@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { api } from "./http"
+import { ApiError, api } from "./http"
 import type { Order, Portfolio } from "./types"
 
 // One hook per endpoint. Mutations invalidate everything: the data set is tiny and
@@ -55,20 +55,35 @@ export function useLogout() {
   return useMutation({ mutationFn: api.logout, onSuccess: () => qc.clear() })
 }
 
+// Money-moving mutations carry an idempotency key in their variables, so TanStack's automatic
+// retry (network errors only) resends the SAME key and the server replays instead of repeating.
+const retryNetworkErrors = (failures: number, error: Error) =>
+  failures < 2 && error instanceof ApiError && error.status === 0
+
 export function useDeposit() {
   const qc = useQueryClient()
-  return useMutation({ mutationFn: api.deposit, onSuccess: () => qc.invalidateQueries() })
+  return useMutation({
+    mutationFn: ({ amount, key }: { amount: string; key: string }) => api.deposit(amount, key),
+    retry: retryNetworkErrors,
+    onSuccess: () => qc.invalidateQueries(),
+  })
 }
 
 export function useInvest() {
   const qc = useQueryClient()
-  return useMutation({ mutationFn: api.invest, onSuccess: () => qc.invalidateQueries() })
+  return useMutation({
+    mutationFn: ({ amount, key }: { amount: string; key: string }) => api.invest(amount, key),
+    retry: retryNetworkErrors,
+    onSuccess: () => qc.invalidateQueries(),
+  })
 }
 
 export function useApplyDividend() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ eventId, reason }: { eventId: string; reason: string }) => api.applyDividend(eventId, reason),
+    mutationFn: ({ eventId, reason, key }: { eventId: string; reason: string; key: string }) =>
+      api.applyDividend(eventId, reason, key),
+    retry: retryNetworkErrors,
     onSuccess: () => qc.invalidateQueries(),
   })
 }

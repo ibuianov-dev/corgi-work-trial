@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useDeposit, usePortfolio, useSimulatedFunding } from "@/api/hooks"
 import { LinkBankButton } from "@/components/LinkBankButton"
+import { useIdempotencyKey } from "@/lib/useIdempotencyKey"
 import { Async, Figure, PageTitle, SkeletonFigure, SkeletonTable, SourceBadge } from "@/components/shared"
 import { date, money } from "@/lib/format"
 
@@ -11,10 +12,11 @@ export default function Cash() {
   const deposit = useDeposit()
   const switching = useSimulatedFunding()
   const [amount, setAmount] = useState("")
+  const [key, rotateKey] = useIdempotencyKey()
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    deposit.mutate(amount, { onSuccess: () => setAmount("") })
+    deposit.mutate({ amount, key }, { onSuccess: () => { setAmount(""); rotateKey() } })
   }
 
   return (
@@ -101,7 +103,7 @@ export default function Cash() {
             </div>
 
             <form onSubmit={submit} className="flex max-w-sm gap-2">
-              <Input placeholder="0.00" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              <Input placeholder="0.00" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); rotateKey() }} />
               <Button type="submit" disabled={deposit.isPending || p.bank.funding.endsWith("_pending")}>Deposit</Button>
             </form>
             {deposit.isError && <p className="text-sm text-destructive">{deposit.error.message}</p>}

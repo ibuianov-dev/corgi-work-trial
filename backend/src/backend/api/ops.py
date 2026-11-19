@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Query
+from typing import Annotated
+
+from fastapi import APIRouter, Header, Query
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
 from backend import services
@@ -18,6 +21,7 @@ from backend.api.schemas import (
 from backend.auth import OpsUser
 from backend.domain import ledger, returns
 from backend.domain.dividends import apply_reported_dividend
+from backend.idempotency import require_key, run_once
 from backend.models import IntegrationLog
 from backend.runtime import get_custodians, now
 from backend.store import DB
@@ -34,11 +38,28 @@ def list_events(_: OpsUser) -> list[EventOut]:
 
 
 @router.post("/events/{event_id}/apply", response_model=CorrectionOut)
-def apply_event(event_id: str, body: ReasonIn, user: OpsUser) -> CorrectionOut:
-    """Apply a reviewed dividend report as a correction. The actor comes from the JWT."""
+def apply_event(
+    event_id: str,
+    body: ReasonIn,
+    user: OpsUser,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> JSONResponse:
+    """Apply a reviewed dividend report as a correction. The actor comes from the JWT.
+    Requires an Idempotency-Key: a retried click replays the first result instead of a 409."""
+    key = require_key(idempotency_key)
     with DB.tx() as s:
-        correction = apply_reported_dividend(s, event_id, actor=user.email, reason=body.reason, now=now())
-        return CorrectionOut.model_validate(correction)
+        ev = s.events.get(event_id)
+        if ev is not None:
+            s.lock_account(ev.account_id)
+
+        def apply() -> CorrectionOut:
+            correction = apply_reported_dividend(s, event_id, actor=user.email, reason=body.reason, now=now())
+            return CorrectionOut.model_validate(correction)
+
+        return run_once(
+            s, user_id=user.id, key=key, endpoint=f"POST /api/ops/events/{event_id}/apply",
+            body=body.model_dump(), operation=apply,
+        )  # fmt: skip
 
 
 @router.get("/corrections", response_model=list[CorrectionOut])

@@ -50,6 +50,17 @@ uv run ruff check src tests migrations && uv run ruff format src tests migration
 - **Seed:** `seed.py` replays the demo story through the real code paths (no hand-written
   ledger rows). Resets keep `integration_log`.
 
+## Idempotency
+
+Deposits, investments and applying a correction require an `Idempotency-Key` header (one per
+user action). The key, a hash of the request and the response are stored in the same
+transaction as the money movement, under the account lock: a retry replays the stored response,
+the same key for a different request is rejected (422), and concurrent duplicates serialize and
+replay. For orders the key also becomes Alpaca's `client_order_id`; if Alpaca already has it
+(we sent it but rolled back before recording), the order is adopted instead of duplicated.
+Known gap: Alpaca's transfers API has no client-supplied id, so a crash between Alpaca accepting
+a deposit and our commit leaves an orphan transfer, which reconciliation flags as missing in the ledger.
+
 ## Funding modes (Cash page → "Fund from")
 
 - **Simulated bank** (default, and after every reset): new deposits and orders run on the
@@ -101,10 +112,10 @@ migrations/          Alembic (runs over DATABASE_URL_DIRECT)
 |---|---|---|
 | any | POST | `/api/auth/login`, `/api/auth/logout` · GET `/api/me`, `/api/health` |
 | customer | GET | `/api/portfolio`, `/api/orders`, `/api/transactions`, `/api/statements` |
-| customer | POST | `/api/deposits`, `/api/invest` (`{"amount": "250.00"}`) |
+| customer | POST | `/api/deposits`, `/api/invest` (`{"amount": "250.00"}`, header `Idempotency-Key` required) |
 | customer | POST | `/api/plaid/link-token`, `/api/plaid/exchange` (`{"public_token": "...", "account_id": "..."}`) |
 | ops | GET | `/api/ops/events`, `/api/ops/corrections`, `/api/ops/reconciliation`, `/api/ops/ledger`, `/api/ops/integration-log` |
-| ops | POST | `/api/ops/events/{id}/apply` (`{"reason": "..."}`) |
+| ops | POST | `/api/ops/events/{id}/apply` (`{"reason": "..."}`, header `Idempotency-Key` required) |
 | dev | POST | `/api/dev/reset` · `/api/dev/custodian/dividends` (ops; simulate a dividend report) |
 
 Demo logins: `customer@corgi.demo` / `demo1234`, `ops@corgi.demo` / `demo1234`.

@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useApplyDividend, useEvents } from "@/api/hooks"
 import { ReportDividendCard } from "@/pages/ops/ReportDividendCard"
+import { useIdempotencyKey } from "@/lib/useIdempotencyKey"
 import type { ExternalEvent } from "@/api/types"
 import { Async, PageTitle, Refs, SourceBadge, StatusBadge } from "@/components/shared"
 import { dateTime } from "@/lib/format"
@@ -60,6 +61,7 @@ export default function Events() {
 function ReviewPanel({ e }: { e: ExternalEvent }) {
   const apply = useApplyDividend()
   const [reason, setReason] = useState("")
+  const [key, rotateKey] = useIdempotencyKey() // one per decision; a retried click replays it
   const [confirming, setConfirming] = useState(false)
 
   return (
@@ -77,7 +79,7 @@ function ReviewPanel({ e }: { e: ExternalEvent }) {
         </p>
         <Input
           value={reason}
-          onChange={(ev) => { setReason(ev.target.value); setConfirming(false) }}
+          onChange={(ev) => { setReason(ev.target.value); setConfirming(false); rotateKey() }}
           placeholder="Reason (required)"
           className="max-w-md"
         />
@@ -86,7 +88,7 @@ function ReviewPanel({ e }: { e: ExternalEvent }) {
           <Button disabled={!reason.trim()} onClick={() => setConfirming(true)}>Apply dividend</Button>
         ) : (
           <div className="flex gap-2">
-            <Button disabled={apply.isPending} onClick={() => apply.mutate({ eventId: e.id, reason })}>Confirm</Button>
+            <Button disabled={apply.isPending} onClick={() => apply.mutate({ eventId: e.id, reason, key })}>Confirm</Button>
             <Button variant="ghost" onClick={() => setConfirming(false)}>Cancel</Button>
           </div>
         )}

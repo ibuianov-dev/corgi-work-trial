@@ -297,6 +297,20 @@ class IdCounter(Base):
     value: Mapped[int] = mapped_column(Integer)
 
 
+class IdempotencyKey(Base):
+    """One row per (user, Idempotency-Key): the request it was used for and the response sent.
+    Written in the same transaction as the money movement, so they commit or roll back together."""
+
+    __tablename__ = "idempotency_keys"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    endpoint: Mapped[str] = mapped_column(String(128))
+    request_hash: Mapped[str] = mapped_column(String(64))  # sha256 of endpoint + canonical body
+    status_code: Mapped[int] = mapped_column(Integer)
+    response: Mapped[Any] = mapped_column(JSONB)
+    created_at: Mapped[dt.datetime] = mapped_column(TS)
+
+
 class IntegrationLog(Base):
     """Sanitized external requests/responses: the sandbox evidence for the submission."""
 

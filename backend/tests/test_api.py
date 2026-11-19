@@ -1,4 +1,10 @@
+import uuid
+
 from tests.conftest import login
+
+
+def key() -> dict[str, str]:
+    return {"Idempotency-Key": str(uuid.uuid4())}
 
 
 def test_requires_login(client):
@@ -39,8 +45,9 @@ def test_full_scenario_over_http(client):
     client.post("/api/dev/reset")
     pending = [e for e in client.get("/api/ops/events").json() if e["status"] == "pending_review"]
     assert len(pending) == 1
-    assert client.post(f"/api/ops/events/{pending[0]['id']}/apply", json={"reason": ""}).status_code == 422
-    r = client.post(f"/api/ops/events/{pending[0]['id']}/apply", json={"reason": "Late BND dividend"})
+    url = f"/api/ops/events/{pending[0]['id']}/apply"
+    assert client.post(url, json={"reason": ""}, headers=key()).status_code == 422
+    r = client.post(url, json={"reason": "Late BND dividend"}, headers=key())
     assert r.status_code == 200 and r.json()["created_by"] == "ops@corgi.demo"
 
     login(client, "customer")
@@ -73,7 +80,7 @@ def test_ops_can_introduce_a_late_dividend_once(client):
 def test_ops_sees_statements_without_marking_them_viewed(client):
     login(client, "ops")
     pending = next(e for e in client.get("/api/ops/events").json() if e["status"] == "pending_review")
-    client.post(f"/api/ops/events/{pending['id']}/apply", json={"reason": "Late BND dividend"})
+    client.post(f"/api/ops/events/{pending['id']}/apply", json={"reason": "Late BND dividend"}, headers=key())
     [october] = client.get("/api/ops/statements").json()
     v1, v2 = october["versions"]
     assert (v1["return"], v2["return"]) == ("0.02568209", "0.02681616")

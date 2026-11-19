@@ -1,5 +1,6 @@
 """Investing in the model portfolio: allocation, cash reservation, fills."""
 
+import hashlib
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -41,7 +42,18 @@ def available_cash(s: Store, account_id: str, as_of: date | None = None) -> Deci
     return ledger.balance(s, account_id, ledger.CUSTOMER_CASH, ledger.USD, as_of) - reserved_cash(s, account_id)
 
 
-def create_orders(s: Store, account_id: str, amount: Decimal, now: datetime, source: str) -> list[Order]:
+def client_order_id(account_id: str, idempotency_key: str | None, order_id: str, symbol: str) -> str:
+    """The id we give the custodian. Derived from the request's idempotency key when there is one,
+    so a retried request reuses it and the custodian can't place the same order twice."""
+    if idempotency_key is None:
+        return f"co_{order_id.lower()}"
+    digest = hashlib.sha256(f"{account_id}:{idempotency_key}".encode()).hexdigest()[:24]
+    return f"co_{digest}_{symbol.lower()}"
+
+
+def create_orders(
+    s: Store, account_id: str, amount: Decimal, now: datetime, source: str, idempotency_key: str | None = None
+) -> list[Order]:
     if amount > available_cash(s, account_id):
         raise ApiError(422, "insufficient_cash", "Amount is more than your available cash.")
     orders = []
@@ -50,7 +62,7 @@ def create_orders(s: Store, account_id: str, amount: Decimal, now: datetime, sou
         o = Order(
             id=oid,
             account_id=account_id,
-            client_order_id=f"co_{oid.lower()}",
+            client_order_id=client_order_id(account_id, idempotency_key, oid, symbol),
             symbol=symbol,
             notional=notional,
             status="new",
