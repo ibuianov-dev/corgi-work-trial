@@ -72,7 +72,7 @@ The UI labels every record: **Live · Alpaca/Plaid sandbox** or **Simulated**.
 React + Vite + Tailwind/shadcn frontend and a FastAPI (Python 3.12) backend, deployed as **one Vercel
 project** (same domain, so the HttpOnly login cookie is first-party), on **Postgres (Supabase)**.
 
-- **Double-entry, append-only ledger:** every journal sums to zero per unit (USD and each ticker), checked in code and backed by database constraints. Fixes are reversals or new journals, never edits.
+- **Double-entry, append-only ledger:** every journal sums to zero per unit (USD and each ticker), checked by the posting function before anything is stored and covered by tests. The database itself enforces the five ledger accounts and whole-cent USD amounts (a zero-sum trigger is on the cut list). Fixes are reversals or new journals, never edits.
 - **Every balance comes from the ledger:** cash, holdings and contributions are sums of entries.
 - **Ingestion:** external events are deduplicated on (source, external id); polling the same status twice changes nothing.
 - **Concurrency:** a per-account Postgres lock serializes polling and money movement, and a unique index allows one fill journal per order.
