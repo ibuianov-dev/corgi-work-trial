@@ -82,3 +82,5 @@ Okay I got the main objective. The application is done but there are some points
 - Test the security even deeper. Add API tests, integration tests, e2e tests
 - Redesign and polish frontend/UI
 
+## Nov 18, 2:14 PM 
+Switched Plaid to webhooks so the app finds out right away when a customer's bank login breaks or access gets revoked instead of waiting for a deposit to fail. Alpaca stays on polling because its Broker API has no webhooks and its event streams need an always-on worker that Vercel doesn't run. Every webhook is checked against Plaid's signature before anything happens and the bank status always comes from asking Plaid again so duplicate or out of order webhooks can't leave it wrong. The customer gets a Reconnect bank button and deposits pause until they sign in again. I also added one formatting setup for both the backend and the frontend so the code style stays the same everywhere.
