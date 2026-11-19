@@ -197,3 +197,36 @@ def test_linking_is_refused_when_the_alpaca_account_is_closed(banks):
         _link(s, c, plaid)
     assert e.value.code == "custodian_account_inactive"
     assert [r["status"] for r in alpaca_fake.relationships] == ["APPROVED"]  # nothing touched
+
+
+def test_fallback_test_bank_waits_for_its_own_approval(banks):
+    from datetime import timedelta
+
+    s, c, plaid, alpaca_fake, _, _ = banks
+    real_handler = alpaca_fake.handler
+
+    def everything_queued(req: httpx.Request) -> httpx.Response:  # every new link starts QUEUED
+        resp = real_handler(req)
+        if req.method == "POST" and req.url.path.endswith("ach_relationships") and resp.status_code == 200:
+            alpaca_fake.relationships[-1]["status"] = "QUEUED"
+            return httpx.Response(200, json=alpaca_fake.relationships[-1])
+        return resp
+
+    c.alpaca._http._transport = httpx.MockTransport(everything_queued)
+    bank = _link(s, c, plaid)
+    assert bank.funding == "plaid_processor_pending"
+
+    alpaca_fake.relationships[-1]["status"] = "REJECTED"  # owner name doesn't match
+    services.sync(s, c, NOW + timedelta(minutes=1))
+    assert bank.funding == "alpaca_test_bank_pending"
+
+    calls_before = len(alpaca_fake.calls)
+    with pytest.raises(ApiError) as e:
+        services.deposit(s, c, s.accounts["A-1"], D("10.00"), NOW, plaid)
+    assert e.value.code == "bank_not_ready"
+    assert not any("transfers" in call for call in alpaca_fake.calls[calls_before:])  # refused before asking Alpaca
+
+    alpaca_fake.relationships[-1]["status"] = "APPROVED"
+    services.sync(s, c, NOW + timedelta(minutes=2))
+    assert bank.funding == "alpaca_test_bank"
+    assert services.deposit(s, c, s.accounts["A-1"], D("10.00"), NOW, plaid).source == "alpaca"

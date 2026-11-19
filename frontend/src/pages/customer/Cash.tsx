@@ -74,6 +74,12 @@ export default function Cash() {
                 />
               </div>
               {switching.isError && <p className="text-sm text-destructive">{switching.error.message}</p>}
+              {!live && (
+                <p className="text-xs text-muted-foreground">
+                  Plaid sandbox login that Alpaca approves: username <code>user_custom</code> with the Alex Rivera password
+                  from the README. <code>user_good</code> works too but falls back to Alpaca's test bank.
+                </p>
+              )}
             </div>
 
             <div className="space-y-1 text-sm">
@@ -86,15 +92,17 @@ export default function Cash() {
                 {p.bank.funding === "plaid_processor" &&
                   "Deposits are checked against your bank balance (Plaid) and pulled by Alpaca. Sandbox ACH takes about 5 minutes."}
                 {p.bank.funding === "plaid_processor_pending" &&
-                  "Waiting for Alpaca to approve this bank, usually under a minute."}
+                  "Alpaca is checking this bank (about a minute). Deposits unlock once it's approved."}
+                {p.bank.funding === "alpaca_test_bank_pending" &&
+                  "Alpaca didn't accept this bank: the owner's name must match the account holder (Alex Rivera). Switching to Alpaca's test bank, about a minute."}
                 {p.bank.funding === "alpaca_test_bank" &&
-                  "Alpaca didn't accept this bank (the owner's name must match the account holder), so deposits use Alpaca's test bank."}
+                  "Alpaca didn't accept this bank (owner's name must match Alex Rivera), so deposits use Alpaca's test bank."}
               </p>
             </div>
 
             <form onSubmit={submit} className="flex max-w-sm gap-2">
               <Input placeholder="0.00" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-              <Button type="submit" disabled={deposit.isPending}>Deposit</Button>
+              <Button type="submit" disabled={deposit.isPending || p.bank.funding.endsWith("_pending")}>Deposit</Button>
             </form>
             {deposit.isError && <p className="text-sm text-destructive">{deposit.error.message}</p>}
             {deposit.data && (

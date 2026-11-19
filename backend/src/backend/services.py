@@ -37,24 +37,32 @@ def sync(s: Store, c: Custodians, now: datetime) -> None:
 
 
 PENDING_PLAID = "plaid_processor_pending"
+PENDING_TEST_BANK = "alpaca_test_bank_pending"
+PENDING = {PENDING_PLAID, PENDING_TEST_BANK}
+
+
+def _test_bank_funding(rel: dict) -> str:
+    return "alpaca_test_bank" if rel.get("status") == "APPROVED" else PENDING_TEST_BANK
 
 
 def _refresh_bank_link(client: alpaca.AlpacaClient, account: Account) -> None:
-    """Alpaca approves or rejects a Plaid bank link asynchronously (it checks, e.g., that the bank
-    owner's name matches the account holder). Only polled while a link is pending. On rejection,
-    fall back to Alpaca's test bank so deposits are never left without a funding source."""
+    """Alpaca approves or rejects bank links asynchronously (for Plaid it checks that the bank
+    owner's name matches the account holder). Only polled while a link is pending. A rejected
+    Plaid link falls back to Alpaca's test bank, which then goes through its own approval."""
     bank = account.bank
-    if bank is None or bank.funding != PENDING_PLAID or not bank.broker_relationship_id:
+    if bank is None or bank.funding not in PENDING or not bank.broker_relationship_id:
         return
     rel = next((r for r in client.list_ach_relationships(account.broker_account_id)
                 if r["id"] == bank.broker_relationship_id), None)  # fmt: skip
     status = rel.get("status") if rel else "CANCELED"
     if status == "APPROVED":
-        bank.funding = "plaid_processor"
-    elif status in ("REJECTED", "CANCELED"):
+        bank.funding = "plaid_processor" if bank.funding == PENDING_PLAID else "alpaca_test_bank"
+    elif status in ("REJECTED", "CANCELED") and bank.funding == PENDING_PLAID:
         log.warning("Alpaca %s the Plaid bank link; falling back to Alpaca's test bank", status.lower())
-        bank.broker_relationship_id = client.create_ach_relationship(account.broker_account_id, alpaca.TEST_BANK)["id"]
-        bank.funding = "alpaca_test_bank"
+        fallback = client.create_ach_relationship(account.broker_account_id, alpaca.TEST_BANK)
+        bank.broker_relationship_id, bank.funding = fallback["id"], _test_bank_funding(fallback)
+    elif status in ("REJECTED", "CANCELED"):
+        log.error("Alpaca %s the test bank link; deposits stay unavailable until ops re-links", status.lower())
 
 
 def deposit(
@@ -67,6 +75,8 @@ def deposit(
         # Check the bank can cover it before asking the custodian to pull the money.
         funding.check_bank_balance(amount, plaid.available_balance(bank.plaid_access_token, bank.plaid_account_id))
     if client := c.live(account):
+        if account.bank and account.bank.funding in PENDING:  # don't even ask Alpaca: we know it's not ready
+            raise ApiError(409, "bank_not_ready", "Alpaca is still approving this bank, usually about a minute.")
         bank = client.active_ach_relationship(account.broker_account_id)
         resp = client.create_transfer(account.broker_account_id, amount, bank["id"])
         external_id, expected, source = resp["id"], now, alpaca.SOURCE  # sandbox ACH settles within minutes
@@ -147,7 +157,7 @@ def _connect_funding(
     current = [r for r in client.list_ach_relationships(aid) if r.get("status") in alpaca.LIVE_RELATIONSHIP]
     if mode == "alpaca_direct":
         rel = current[0] if current else client.create_ach_relationship(aid, alpaca.TEST_BANK)
-        return "alpaca_test_bank", rel["id"]
+        return _test_bank_funding(rel), rel["id"]
     token = plaid.processor_token(access_token, plaid_account_id)
     for r in current:
         client.delete_ach_relationship(aid, r["id"])
@@ -156,7 +166,8 @@ def _connect_funding(
         return ("plaid_processor" if rel.get("status") == "APPROVED" else PENDING_PLAID), rel["id"]
     except ApiError:
         log.warning("Alpaca rejected the Plaid processor token; falling back to Alpaca's test bank")
-        return "alpaca_test_bank", client.create_ach_relationship(aid, alpaca.TEST_BANK)["id"]
+        fallback = client.create_ach_relationship(aid, alpaca.TEST_BANK)
+        return _test_bank_funding(fallback), fallback["id"]
 
 
 def live_available_cash(s: Store, client: alpaca.AlpacaClient, account: Account) -> Decimal:

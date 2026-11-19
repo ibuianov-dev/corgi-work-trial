@@ -71,3 +71,4 @@ Integrated the Plaid sandbox so now the customer links a bank through Plaid Link
 
 ## Nov 19, 8:48 PM: Frontend update and live tests
 Updated the frontend to make it obvious what actions are simulated and for which third party APIs are used and how to switch between these two options in the app. Also did some testing on Plaid and Alpaca in real app. Suspect a couple of things to fix with them.
+
