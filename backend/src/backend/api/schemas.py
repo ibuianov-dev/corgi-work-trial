@@ -55,11 +55,27 @@ class BankLinkOut(Schema):
     mask: str
     source: str
     funding: str = "simulated"  # plaid_processor(_pending) | alpaca_test_bank | simulated
+    connection: Literal["ok", "needs_reconnect", "revoked"] = "ok"  # from Plaid webhooks
+    connection_error: str | None = None  # Plaid's error code, e.g. ITEM_LOGIN_REQUIRED
+    disconnect_at: datetime | None = None  # Plaid warned the connection ends then
+
+
+class LinkTokenIn(Schema):
+    update: bool = False  # Link update mode: repair the current bank link instead of adding one
 
 
 class LinkTokenOut(Schema):
     link_token: str
     expiration: datetime
+
+
+PlaidSandboxWebhook = Literal[
+    "ITEM_LOGIN_REQUIRED", "LOGIN_REPAIRED", "USER_PERMISSION_REVOKED", "PENDING_DISCONNECT", "NEW_ACCOUNTS_AVAILABLE"
+]
+
+
+class FirePlaidWebhookIn(Schema):
+    code: PlaidSandboxWebhook
 
 
 class PlaidExchangeIn(Schema):

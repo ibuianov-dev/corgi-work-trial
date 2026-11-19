@@ -131,18 +131,24 @@ def create_deposit(body: AmountIn, user: CustomerUser, idempotency_key: Idempote
     """Money movement: requires an Idempotency-Key; a retry with the same key replays the response."""
     key = require_key(idempotency_key)
     amount = parse_amount(body.amount)
-    with DB.tx() as s:
-        account = own_account(s, user)
-        s.lock_account(account.id)  # before the key lookup, so concurrent duplicates serialize
+    try:
+        with DB.tx() as s:
+            account = own_account(s, user)
+            s.lock_account(account.id)  # before the key lookup, so concurrent duplicates serialize
 
-        def deposit() -> TransferOut:
-            transfer = services.deposit(s, get_custodians(s), account, amount, now(), plaid_client())
-            return TransferOut.model_validate(transfer)
+            def deposit() -> TransferOut:
+                transfer = services.deposit(s, get_custodians(s), account, amount, now(), plaid_client())
+                return TransferOut.model_validate(transfer)
 
-        return run_once(
-            s, user_id=user.id, key=key, endpoint="POST /api/deposits", body=body.model_dump(),
-            operation=deposit, status_code=201,
-        )  # fmt: skip
+            return run_once(
+                s, user_id=user.id, key=key, endpoint="POST /api/deposits", body=body.model_dump(),
+                operation=deposit, status_code=201,
+            )  # fmt: skip
+    except services.BankConnectionLost as lost:
+        # The deposit rolled back; record what Plaid told us in a fresh transaction, then refuse.
+        with DB.tx() as s:
+            services.record_connection(s, lost)
+        raise
 
 
 @router.post("/invest", response_model=list[OrderOut], status_code=201)

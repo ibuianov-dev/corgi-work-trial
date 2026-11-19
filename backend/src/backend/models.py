@@ -78,6 +78,13 @@ class BankLink(Base):
     funding: Mapped[str] = mapped_column(
         String(32), default="simulated"
     )  # plaid_processor(_pending) | alpaca_test_bank | simulated
+    # Bank connection, set by Plaid webhooks (and the per-deposit balance check). Plaid deposits need "ok".
+    connection: Mapped[str] = mapped_column(String(16), default="ok")  # ok | needs_reconnect | revoked
+    connection_error: Mapped[str | None] = mapped_column(String(64), default=None)  # Plaid's error code
+    disconnect_at: Mapped[dt.datetime | None] = mapped_column(TS, default=None)  # PENDING_DISCONNECT warning
+    __table_args__ = (
+        CheckConstraint("connection in ('ok', 'needs_reconnect', 'revoked')", name="ck_bank_links_connection"),
+    )
 
 
 class Account(Base):

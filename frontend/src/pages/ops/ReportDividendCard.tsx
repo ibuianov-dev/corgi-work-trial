@@ -65,7 +65,14 @@ export function ReportDividendCard() {
         </div>
         <div className="space-y-1">
           <Label htmlFor="div-rate">Per share (USD)</Label>
-          <Input id="div-rate" inputMode="decimal" placeholder="0.205" value={form.rate_per_share} onChange={set("rate_per_share")} required />
+          <Input
+            id="div-rate"
+            inputMode="decimal"
+            placeholder="0.205"
+            value={form.rate_per_share}
+            onChange={set("rate_per_share")}
+            required
+          />
         </div>
       </div>
       <Button type="submit" size="sm" disabled={report.isPending}>

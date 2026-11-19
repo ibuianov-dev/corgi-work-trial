@@ -8,6 +8,7 @@ import type {
   IntegrationLogEntry,
   Ledger,
   Order,
+  PlaidSandboxWebhook,
   Portfolio,
   Reconciliation,
   Statement,
@@ -44,15 +45,20 @@ async function request<T>(method: "GET" | "POST", path: string, body?: unknown, 
   if (res.status === 204) return null as T
   const data = await res.json().catch(() => null)
   if (!res.ok) {
-    throw new ApiError(res.status, data?.error?.code ?? "http_error", data?.error?.message ?? `Request failed (${res.status}).`)
+    throw new ApiError(
+      res.status,
+      data?.error?.code ?? "http_error",
+      data?.error?.message ?? `Request failed (${res.status}).`,
+    )
   }
   return data as T
 }
 
-const get = <T,>(path: string) => request<T>("GET", path)
-const post = <T,>(path: string, body?: unknown) => request<T>("POST", path, body)
+const get = <T>(path: string) => request<T>("GET", path)
+const post = <T>(path: string, body?: unknown) => request<T>("POST", path, body)
 /** Money-moving POST: the same key on a retry replays the first response instead of moving money twice. */
-const postOnce = <T,>(path: string, body: unknown, idempotencyKey: string) => request<T>("POST", path, body, idempotencyKey)
+const postOnce = <T>(path: string, body: unknown, idempotencyKey: string) =>
+  request<T>("POST", path, body, idempotencyKey)
 
 export const api = {
   login: (email: string, password: string) => post<User>("/auth/login", { email, password }),
@@ -66,9 +72,14 @@ export const api = {
   deposit: (amount: string, key: string) => postOnce<Transfer>("/deposits", { amount }, key),
   invest: (amount: string, key: string) => postOnce<Order[]>("/invest", { amount }, key),
   useSimulatedBank: () => post<BankLink>("/bank/simulated"),
-  createLinkToken: () => post<{ link_token: string; expiration: string }>("/plaid/link-token"),
+  /** `update`: Link's update mode, to reconnect the current bank instead of linking a new one. */
+  createLinkToken: (update = false) =>
+    post<{ link_token: string; expiration: string }>("/plaid/link-token", update ? { update } : undefined),
   linkBank: (publicToken: string, accountId: string) =>
     post<BankLink>("/plaid/exchange", { public_token: publicToken, account_id: accountId }),
+  reconnected: () => post<BankLink>("/plaid/reconnected"),
+  firePlaidWebhook: (code: PlaidSandboxWebhook) =>
+    post<{ status: string; code: string; webhook_url: string }>("/dev/plaid/webhook", { code }),
 
   events: () => get<ExternalEvent[]>("/ops/events"),
   corrections: () => get<Correction[]>("/ops/corrections"),

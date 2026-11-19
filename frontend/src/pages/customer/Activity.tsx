@@ -31,10 +31,14 @@ export default function Activity() {
                       <div className="text-xs text-muted-foreground">Available {date(r.available_from)}</div>
                     )}
                   </TableCell>
-                  <TableCell><StatusBadge status={r.status} /></TableCell>
+                  <TableCell>
+                    <StatusBadge status={r.status} />
+                  </TableCell>
                   <TableCell className="text-right">{signedMoney(r.amount)}</TableCell>
                   <TableCell className="font-mono text-xs">{r.journal_id ?? "—"}</TableCell>
-                  <TableCell><SourceBadge source={r.source} /></TableCell>
+                  <TableCell>
+                    <SourceBadge source={r.source} />
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

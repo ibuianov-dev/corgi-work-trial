@@ -14,7 +14,7 @@ dependencies = [
     "httpx>=0.28.1",
     "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.16.3",
-    "pyjwt>=2.15.1",
+    "pyjwt[crypto]>=2.15.1",
     "sqlalchemy>=2",
     "tzdata>=2025.2",  # time zone data for America/New_York on hosts without it
 ]

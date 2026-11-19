@@ -17,7 +17,9 @@ if "supabase" in TEST_DB:
 os.environ["DATABASE_URL"] = TEST_DB
 os.environ["DATABASE_URL_DIRECT"] = TEST_DB
 # No network in tests: real Alpaca and Plaid are off; live behavior is tested with fake transports.
-for _key in ("ALPACA_API_KEY", "ALPACA_API_SECRET", "ALPACA_ACCOUNT_ID", "PLAID_CLIENT_ID", "PLAID_SECRET"):
+for _key in (
+    "ALPACA_API_KEY", "ALPACA_API_SECRET", "ALPACA_ACCOUNT_ID", "PLAID_CLIENT_ID", "PLAID_SECRET", "PLAID_WEBHOOK_URL",
+):  # fmt: skip
     os.environ[_key] = ""
 
 import pytest  # noqa: E402

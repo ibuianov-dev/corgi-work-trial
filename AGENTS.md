@@ -33,25 +33,39 @@ supporting records. We will be asked to show *how the app arrived at a particula
 ## Repo layout
 
 ```
-/AGENTS.md          ← you are here (global rules)
-/NOTES.md           ← dated decision log (graded deliverable, owned by the human)
+/AGENTS.md                  ← you are here (global rules)
+/NOTES.md                   ← dated decision log (graded deliverable, owned by the human)
+/README.md                  ← for reviewers: demo logins, scenario walkthrough, live vs simulated
 /initial-system-design.svg
-/backend/           ← API (see backend/AGENTS.md)
-/frontend/          ← web app (see frontend/AGENTS.md)
+/vercel.json                ← the one Vercel project: builds frontend/, rewrites /api/* to api/index.py
+/api/index.py               ← Vercel Python function; imports the FastAPI app from backend/src
+/requirements.txt           ← generated from backend/uv.lock for Vercel; regenerate after changing deps
+/.vercelignore              ← keeps tests, migrations, .env and build caches out of the upload
+/.python-version            ← 3.12 (Vercel's Python runtime)
+/Makefile                   ← make format | make check | make test, for both apps
+/backend/                   ← API (layout in backend/AGENTS.md)
+/frontend/                  ← web app (layout in frontend/AGENTS.md)
 ```
 
 ## Architecture in one paragraph
 
 One FastAPI monolith serves both roles. Auth is a **JWT in an HttpOnly cookie**, and every
-route checks the role. A shared core holds three pieces: a **double-entry, append-only
-ledger**, a **versioned returns engine** (Modified Dietz, monthly), and an **ingestion
-layer** that normalizes and dedupes external events. Integrations are Alpaca Broker API
-(sandbox) for accounts, transfers, orders, positions and activities, and Plaid (sandbox)
-for bank linking and balance checks. PostgreSQL (Supabase) is the single source of truth.
+route checks the role, except webhook receivers, which have no cookie and verify the
+provider's signature instead. A shared core holds three pieces: a **double-entry,
+append-only ledger**, a **versioned returns engine** (Modified Dietz, monthly), and an
+**ingestion layer** that normalizes and dedupes external events however they arrive:
+pushed by webhook (Plaid), pulled by polling (Alpaca), or submitted by ops (simulated
+custodian reports). Integrations are Alpaca Broker API (sandbox) for accounts, transfers,
+orders, positions and activities, and Plaid (sandbox) for bank linking, balance checks and
+bank-connection webhooks. PostgreSQL (Supabase) is the single source of truth.
 
-**Deployment:** frontend on Vercel, API on Render. Vercel proxies `/api/*` to Render, so the
-browser only ever talks to one site: the auth cookie is first-party and production needs no
-CORS. The Vite dev server proxies `/api` the same way, so local matches production.
+**Deployment:** one Vercel project. `vercel.json` builds the frontend as static files and
+rewrites `/api/*` to a Python function (`api/index.py`) that runs the FastAPI app. The
+browser and Plaid's webhooks both talk to that one domain, so the auth cookie is
+first-party, production needs no CORS, and webhooks have a stable public URL. There is no
+long-running process (each request is one function call, 30 s max). Anything without a
+webhook is therefore polled on read, never by a background worker or a held-open stream.
+The Vite dev server proxies `/api` to `localhost:8000`, so local matches production.
 
 ## Non-negotiable financial invariants
 
@@ -98,6 +112,7 @@ Postings and enforcement are specified in `backend/AGENTS.md`. Ask before adding
 | Ex-date / pay date | Dividend entitlement date / cash payment date. |
 | Statement version | Frozen monthly figures. v1 = what the customer saw; v2+ = revisions. |
 | Discrepancy | A difference between our ledger and the custodian's records. |
+| Bank connection | Whether the Plaid-linked bank still works: `ok`, `needs_reconnect` or `revoked`. Set from Plaid webhooks. Plaid deposits need `ok`. |
 
 ## Decisions made (each must have a dated entry in `NOTES.md`)
 
@@ -109,8 +124,8 @@ Postings and enforcement are specified in `backend/AGENTS.md`. Ask before adding
 | Model portfolio | **VTI 60% / BND 30% / VXUS 10%** | BND pays monthly, so a late monthly dividend is realistic. |
 | Ledger | Double-entry, 5 accounts, zero-sum per unit | Answers "where did the money go?" straight from the ledger. |
 | Auth | JWT in an HttpOnly cookie | The JWT is the signed credential; the cookie is how the browser stores and sends it. |
-| Deployment | Vercel proxies `/api/*` to Render | Safari blocks third-party cookies, and `vercel.app` / `onrender.com` are always different sites, so a cross-site cookie could lock reviewers out. Fallback: FastAPI serves the built frontend as one deploy. |
-| Status updates | Polling Alpaca | Simple and predictable in a demo. SSE is on the cut list. |
+| Deployment | **One Vercel project**: static frontend + FastAPI as a Python function behind `/api/*` | Safari blocks third-party cookies, so the API must share the frontend's domain. One domain also gives Plaid a stable webhook URL. Replaced the earlier Vercel + Render plan (NOTES, Nov 18). |
+| Status updates | **Webhooks where the provider sends them (Plaid); polling on read where it doesn't (Alpaca)** | Plaid pushes bank-connection changes (login required, access revoked) that we'd otherwise only learn about when a deposit fails. Alpaca's Broker API has no webhooks, only SSE streams, and a serverless function can't hold one open, so pending transfers, open orders and bank approvals are polled when a page is read. Both paths go through the same ingestion and dedupe. |
 | Funding | Plaid → Alpaca processor token, timeboxed to 1–2h | Riskiest integration. Fallback is in the live/simulated table. |
 
 ## Still open (ask the human, don't decide silently)
@@ -130,22 +145,28 @@ Postings and enforcement are specified in `backend/AGENTS.md`. Ask before adding
 6. Late dividend → correction → v2 next to v1, with the "how was this calculated?"
    breakdown. **The core slice is now complete: record the demo video here.**
 7. Reconciliation (on-demand diff) and the ops event feed.
-8. Polish, sandbox evidence export, README.
+8. Plaid webhooks: verified receiver → bank connection status → "Reconnect bank" (Link
+   update mode), plus a dev route that fires sandbox webhooks for the demo.
+9. Polish, sandbox evidence export, README.
 
 Don't start a step until the previous one works end to end. If the schedule slips, cut
 from the list below before touching steps 1–6.
 
 ## Cut list (cut in this order)
 
-1. SSE event streams → polling only.
-2. Recomputing any version from the ledger via a `knowledge_cutoff` → the input snapshot
+1. Alpaca SSE event streams → polling on read (they'd also need a long-lived worker, which
+   Vercel doesn't run).
+2. Plaid webhook extras (`PENDING_DISCONNECT` warning, `AUTH: DEFAULT_UPDATE` review) →
+   handle only `ITEM: ERROR`, `USER_PERMISSION_REVOKED` and `LOGIN_REPAIRED`.
+3. Recomputing any version from the ledger via a `knowledge_cutoff` → the input snapshot
    stored on each statement version already preserves v1.
-3. Database triggers (zero-sum, append-only) → the posting-function check and its test.
-4. Persisted reconciliation runs/items → compute the diff on demand.
-5. A separate `audit_log` table → corrections and journals already record who, when, and why.
+4. Database triggers (zero-sum, append-only) → the posting-function check and its test.
+5. Persisted reconciliation runs/items → compute the diff on demand.
+6. A separate `audit_log` table → corrections and journals already record who, when, and why.
 
-**Never cut:** Decimal money, the zero-sum check, event dedupe, v1 kept next to v2, the
-"how was this calculated?" breakdown, and an accurate live/simulated table.
+**Never cut:** Decimal money, the zero-sum check, event dedupe, webhook signature
+verification (an unverified webhook is never processed), v1 kept next to v2, the "how was
+this calculated?" breakdown, and an accurate live/simulated table.
 
 ## Live vs simulated (keep this table accurate; it goes in the README)
 
@@ -160,6 +181,7 @@ from the list below before touching steps 1–6.
 | Asset prices for valuation | **Simulated**: fixed, documented price table |
 | Plaid: bank linking (Link) + real-time balance check before every deposit | **Live sandbox** |
 | Plaid → Alpaca processor token → ACH relationship | **Live sandbox**. Alpaca checks the bank owner's name: link the "Alex Rivera" sandbox user. Other users (e.g. `user_good`) are rejected, and the app falls back to Alpaca's test bank automatically |
+| Plaid: bank-connection webhooks (login required, access revoked, login repaired), signature-verified; fired in the sandbox with `/sandbox/item/reset_login` and `/sandbox/item/fire_webhook` | **Live sandbox** (built and tested against a fake Plaid; confirm on the deployed URL with ops → Integrations → Plaid webhooks) |
 
 Update this table whenever something moves between live and simulated.
 
@@ -179,3 +201,6 @@ Update this table whenever something moves between live and simulated.
 - **Integration evidence.** Log external requests/events (sanitized) so we can export
   sandbox evidence for the submission.
 - Keep diffs small and focused. Write tests for anything touching money.
+- **Formatting:** run `make format` before finishing, and `make check` must pass (formatting,
+  lint, types for both apps). Backend: ruff (120 cols). Frontend: Prettier (no semicolons,
+  double quotes, 120 cols) + ESLint. Don't hand-format or argue with the formatter.

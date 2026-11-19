@@ -8,6 +8,7 @@ npm install
 npm run dev     # Vite dev server
 npm run build   # type check + production build
 npm run lint
+npm run format  # Prettier; `npm run format:check` only checks
 ```
 
 ## Backend

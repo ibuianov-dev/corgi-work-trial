@@ -75,7 +75,7 @@ Updated the frontend to make it obvious what actions are simulated and for which
 ## Nov 18, 9:56 PM: Fixes from live testing
 Live testing found that every buy was posted twice, because the page loads two things in parallel and both requests processed the same fill (the in-memory version had a lock that hid this). Fixed with a per-account database lock, fill ids derived from the order and a unique index allowing one fill journal per order, plus a concurrency test. Alpaca's "Populate sandbox" closed the demo account, so setup now reopens it automatically, and the Plaid fallback now waits for Alpaca's approval instead of showing ready too early. The demo now starts at $0 cash so all new money is live, which moved October to 2.57% → 2.68% ($10.17 dividend). Ops got a form to report a late dividend, a statements view, and clickable links to every supporting record. Deposits, investments and corrections now also require an idempotency key stored in the same transaction as the money movement, so a retry replays the first response instead of moving money twice, and the key doubles as Alpaca's order id. The one gap is deposits at Alpaca, since its transfers API takes no client id, so a crash right after Alpaca accepts a deposit leaves an orphan transfer that reconciliation flags.
 
-## Nov 18, 18 12:27: Finished backend and things to add
+## Nov 18, 18 12:27AM: Finished backend and things to add
 Okay I got the main objective. The application is done but there are some points I would like to do before submitting the application:
 - Switch to webhooks from polling
 - Add different model portfolios a customer can choose

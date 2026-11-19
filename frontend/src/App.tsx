@@ -88,7 +88,10 @@ function Shell({ role }: { role: Role }) {
         </div>
         <div className="flex gap-4 text-xs text-muted-foreground md:block md:space-y-1">
           <p className="hidden truncate md:block">{me.data.email}</p>
-          <button className="block hover:text-foreground" onClick={() => logout.mutate(undefined, { onSuccess: () => navigate("/login") })}>
+          <button
+            className="block hover:text-foreground"
+            onClick={() => logout.mutate(undefined, { onSuccess: () => navigate("/login") })}
+          >
             Log out
           </button>
           <button className="block hover:text-foreground" onClick={() => reset.mutate()}>

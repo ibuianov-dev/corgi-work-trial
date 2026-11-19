@@ -17,14 +17,14 @@ from backend.store import DB, Store
 log = logging.getLogger(__name__)
 
 
-def call_logger(service: str) -> LogFn:
-    """A logger that writes one sanitized external call to integration_log, in its own
-    transaction, so the evidence survives even when the request that made the call rolls back."""
+def call_logger(service: str, direction: str = "out") -> LogFn:
+    """A logger that writes one sanitized external call (`out`) or webhook (`in`) to integration_log,
+    in its own transaction, so the evidence survives even when the request rolls back."""
 
     def record(method: str, path: str, status: int | None, body: dict[str, Any]) -> None:
         try:
             with DB.tx() as s:
-                s.add(IntegrationLog(now(), "out", service, f"{method} {path}", status, body))
+                s.add(IntegrationLog(now(), direction, service, f"{method} {path}", status, body))
         except Exception:  # logging must never break a money flow
             log.exception("could not write integration_log")
 

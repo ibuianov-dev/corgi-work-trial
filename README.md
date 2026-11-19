@@ -46,6 +46,7 @@ Ops also has **Corrections** (audit trail: who, when, why), **Ledger** and **Int
 |---|---|
 | Alpaca: customer account opening, ACH bank link, deposits, notional orders, fills, cash/positions for reconciliation | **Live sandbox** (Broker API) |
 | Plaid: Link, real-time balance check before each deposit, processor token funding Alpaca | **Live sandbox** |
+| Plaid: bank-connection webhooks (login required, access revoked, repaired), signature-verified | **Live sandbox** (needs `PLAID_WEBHOOK_URL`; fire them from ops → Integrations) |
 | Seeded October history (deposits, fills, statement v1) | **Simulated**: the sandbox can't backdate activity |
 | Late dividend from the custodian | **Simulated**: the sandbox can't produce dividends |
 | Prices used for valuation | **Simulated**: fixed, documented price table |
@@ -100,6 +101,11 @@ cd frontend && npm install && npm run dev
 # tests (local Postgres, never Supabase)
 docker run -d --name corgi-test-db -e POSTGRES_PASSWORD=test -e POSTGRES_DB=corgi_test -p 54329:5432 postgres:17-alpine
 cd backend && uv run pytest
+
+# from the repo root
+make format   # ruff (backend) + Prettier (frontend)
+make check    # formatting, lint and types for both, without changing files
+make test     # backend tests
 ```
 
 More detail: [backend/README.md](backend/README.md) · [frontend/README.md](frontend/README.md) · [AGENTS.md](AGENTS.md)

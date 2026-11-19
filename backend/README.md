@@ -113,9 +113,10 @@ migrations/          Alembic (runs over DATABASE_URL_DIRECT)
 | any | POST | `/api/auth/login`, `/api/auth/logout` · GET `/api/me`, `/api/health` |
 | customer | GET | `/api/portfolio`, `/api/orders`, `/api/transactions`, `/api/statements` |
 | customer | POST | `/api/deposits`, `/api/invest` (`{"amount": "250.00"}`, header `Idempotency-Key` required) |
-| customer | POST | `/api/plaid/link-token`, `/api/plaid/exchange` (`{"public_token": "...", "account_id": "..."}`) |
+| customer | POST | `/api/plaid/link-token` (`{"update": true}` = reconnect), `/api/plaid/exchange` (`{"public_token": "...", "account_id": "..."}`), `/api/plaid/reconnected` |
+| Plaid | POST | `/api/webhooks/plaid` (no cookie; `Plaid-Verification` signature) |
 | ops | GET | `/api/ops/events`, `/api/ops/corrections`, `/api/ops/reconciliation`, `/api/ops/ledger`, `/api/ops/integration-log` |
 | ops | POST | `/api/ops/events/{id}/apply` (`{"reason": "..."}`, header `Idempotency-Key` required) |
-| dev | POST | `/api/dev/reset` · `/api/dev/custodian/dividends` (ops; simulate a dividend report) |
+| dev | POST | `/api/dev/reset` · `/api/dev/custodian/dividends` (ops; simulate a dividend report) · `/api/dev/plaid/webhook` (ops; ask the Plaid sandbox to send a webhook) |
 
 Demo logins: `customer@corgi.demo` / `demo1234`, `ops@corgi.demo` / `demo1234`.

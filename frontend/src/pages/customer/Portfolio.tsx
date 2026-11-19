@@ -23,53 +23,53 @@ export default function Portfolio() {
           </>
         }
       >
-      {(p) => (
-        <>
-          <Figure label="Account value" value={money(p.account_value)} large />
+        {(p) => (
+          <>
+            <Figure label="Account value" value={money(p.account_value)} large />
 
-          <div className="grid grid-cols-2 gap-6 sm:grid-cols-3">
-            <Figure label="Contributions" value={money(p.contributions)} />
-            <Figure label="Investment gain" value={signedMoney(p.investment_gain)} />
-            {p.latest_return && (
-              <div>
-                <Figure label={`${p.latest_return.label} return`} value={pct(p.latest_return.value)} />
-                {p.latest_return.revised && (
-                  <Link to="/app/statements" className="text-xs text-muted-foreground underline">
-                    Revised · see details
-                  </Link>
-                )}
-              </div>
-            )}
-          </div>
+            <div className="grid grid-cols-2 gap-6 sm:grid-cols-3">
+              <Figure label="Contributions" value={money(p.contributions)} />
+              <Figure label="Investment gain" value={signedMoney(p.investment_gain)} />
+              {p.latest_return && (
+                <div>
+                  <Figure label={`${p.latest_return.label} return`} value={pct(p.latest_return.value)} />
+                  {p.latest_return.revised && (
+                    <Link to="/app/statements" className="text-xs text-muted-foreground underline">
+                      Revised · see details
+                    </Link>
+                  )}
+                </div>
+              )}
+            </div>
 
-          <section className="space-y-2">
-            <h2 className="font-medium">Holdings</h2>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Fund</TableHead>
-                  <TableHead className="text-right">Shares</TableHead>
-                  <TableHead className="text-right">Price</TableHead>
-                  <TableHead className="text-right">Value</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody className="tabular-nums">
-                {p.holdings.map((h) => (
-                  <TableRow key={h.symbol}>
-                    <TableCell className="font-medium">{h.symbol}</TableCell>
-                    <TableCell className="text-right">{h.quantity}</TableCell>
-                    <TableCell className="text-right">{money(h.price)}</TableCell>
-                    <TableCell className="text-right">{money(h.market_value)}</TableCell>
+            <section className="space-y-2">
+              <h2 className="font-medium">Holdings</h2>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Fund</TableHead>
+                    <TableHead className="text-right">Shares</TableHead>
+                    <TableHead className="text-right">Price</TableHead>
+                    <TableHead className="text-right">Value</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            <p className="flex items-center gap-2 text-xs text-muted-foreground">
-              Prices as of {date(p.as_of)} <SourceBadge source="simulated:price_table" />
-            </p>
-          </section>
-        </>
-      )}
+                </TableHeader>
+                <TableBody className="tabular-nums">
+                  {p.holdings.map((h) => (
+                    <TableRow key={h.symbol}>
+                      <TableCell className="font-medium">{h.symbol}</TableCell>
+                      <TableCell className="text-right">{h.quantity}</TableCell>
+                      <TableCell className="text-right">{money(h.price)}</TableCell>
+                      <TableCell className="text-right">{money(h.market_value)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                Prices as of {date(p.as_of)} <SourceBadge source="simulated:price_table" />
+              </p>
+            </section>
+          </>
+        )}
       </Async>
     </>
   )

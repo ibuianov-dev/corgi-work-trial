@@ -20,7 +20,11 @@ certifi==2026.10.23
     #   httpcore
     #   httpx
 cffi==2.1.1
-    # via argon2-cffi-bindings
+    # via
+    #   argon2-cffi-bindings
+    #   cryptography
+cryptography==50.0.2
+    # via pyjwt
 fastapi==0.165.0
     # via backend
 h11==0.16.0

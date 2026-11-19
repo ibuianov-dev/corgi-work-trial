@@ -6,7 +6,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { hrefForRef, RefLinksContext } from "@/lib/refs"
 
 const SIMULATED_WHY: Record<string, string> = {
-  "simulated:alpaca": "Simulated custodian: the seeded October history and dividends (Alpaca's sandbox can't backdate activity or pay dividends).",
+  "simulated:alpaca":
+    "Simulated custodian: the seeded October history and dividends (Alpaca's sandbox can't backdate activity or pay dividends).",
   "simulated:plaid": "Seeded demo bank. Link a real sandbox bank with Plaid on the Cash page.",
   "simulated:price_table": "Fixed, documented price table used for valuation.",
 }
@@ -42,11 +43,16 @@ export function DataSourcesLegend() {
       <p className="font-medium text-foreground">Data sources</p>
       <p className="flex gap-1.5">
         <span className="mt-1 size-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden />
-        <span><span className="text-foreground">Live sandboxes:</span> Alpaca (account, deposits, orders) and Plaid (bank link, balance)</span>
+        <span>
+          <span className="text-foreground">Live sandboxes:</span> Alpaca (account, deposits, orders) and Plaid (bank
+          link, balance)
+        </span>
       </p>
       <p className="flex gap-1.5">
         <span className="mt-1 size-1.5 shrink-0 rounded-full border border-current" aria-hidden />
-        <span><span className="text-foreground">Simulated:</span> October history, dividends, prices</span>
+        <span>
+          <span className="text-foreground">Simulated:</span> October history, dividends, prices
+        </span>
       </p>
     </div>
   )

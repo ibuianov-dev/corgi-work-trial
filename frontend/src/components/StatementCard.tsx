@@ -23,8 +23,11 @@ export function StatementCard({ s, audience }: { s: Statement; audience: "custom
         {revised && latest.correction && (
           <div className="rounded-md border p-3 text-sm">
             <p>
-              <span className="font-medium">Revised on {date(latest.correction.created_at)}:</span> {latest.correction.reason}
-              {audience === "ops" && <span className="text-muted-foreground"> · by {latest.correction.created_by}</span>}
+              <span className="font-medium">Revised on {date(latest.correction.created_at)}:</span>{" "}
+              {latest.correction.reason}
+              {audience === "ops" && (
+                <span className="text-muted-foreground"> · by {latest.correction.created_by}</span>
+              )}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
               Supporting records: custodian report <Ref id={latest.correction.event_id} />{" "}
@@ -36,7 +39,13 @@ export function StatementCard({ s, audience }: { s: Statement; audience: "custom
         <div className={`grid gap-4 ${revised ? "md:grid-cols-2" : ""}`}>
           <VersionPanel
             v={original}
-            title={revised ? (audience === "ops" ? "Original (what the customer saw)" : "Original (what you saw)") : "Current"}
+            title={
+              revised
+                ? audience === "ops"
+                  ? "Original (what the customer saw)"
+                  : "Original (what you saw)"
+                : "Current"
+            }
             muted={revised}
           />
           {revised && <VersionPanel v={latest} title={`Revised (v${latest.version})`} />}
@@ -67,14 +76,21 @@ function VersionPanel({ v, title, muted }: { v: StatementVersion; title: string;
       </dl>
 
       <details className="mt-3 text-xs">
-        <summary className="cursor-pointer text-muted-foreground hover:text-foreground">How was this calculated?</summary>
+        <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
+          How was this calculated?
+        </summary>
         <div className="mt-2 space-y-3 rounded-md bg-muted p-2 tabular-nums">
           <p className="font-medium">R = (EMV − BMV − CF) / (BMV + Σ wᵢ·CFᵢ)</p>
 
           <Section title={`Ending value (EMV) on ${i.emv_date}`}>
             <Line label="Cash" value={money(i.cash)} />
             {i.holdings.map((h) => (
-              <Line key={h.symbol} label={`${h.symbol}: ${h.quantity} sh × $${h.price}`} value={money(h.value)} title={h.value} />
+              <Line
+                key={h.symbol}
+                label={`${h.symbol}: ${h.quantity} sh × $${h.price}`}
+                value={money(h.value)}
+                title={h.value}
+              />
             ))}
             {i.dividends.map((d) => (
               <Line
@@ -114,8 +130,8 @@ function VersionPanel({ v, title, muted }: { v: StatementVersion; title: string;
           </Section>
 
           <p className="text-muted-foreground">
-            w = (days in month − settlement day) / days in month ({i.days_in_month} days). Prices are from the documented
-            price table (simulated). Ledger entries included: <Refs ids={i.journal_ids} />
+            w = (days in month − settlement day) / days in month ({i.days_in_month} days). Prices are from the
+            documented price table (simulated). Ledger entries included: <Refs ids={i.journal_ids} />
           </p>
         </div>
       </details>

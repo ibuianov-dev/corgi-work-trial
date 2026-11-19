@@ -10,6 +10,13 @@ import type { ExternalEvent } from "@/api/types"
 import { Async, PageTitle, Refs, SourceBadge, StatusBadge } from "@/components/shared"
 import { dateTime } from "@/lib/format"
 
+/** How the event reached us: Plaid pushes webhooks, Alpaca and the simulated custodian are polled. */
+function arrivedBy(e: ExternalEvent) {
+  if (e.source === "plaid") return "webhook"
+  if (e.type === "dividend.reported") return "ops report"
+  return "polled"
+}
+
 export default function Events() {
   const q = useEvents()
   return (
@@ -21,7 +28,9 @@ export default function Events() {
           <>
             {list
               .filter((e) => e.status === "pending_review" && e.type === "dividend.reported")
-              .map((e) => <ReviewPanel key={e.id} e={e} />)}
+              .map((e) => (
+                <ReviewPanel key={e.id} e={e} />
+              ))}
             <Table>
               <TableHeader>
                 <TableRow>
@@ -43,10 +52,17 @@ export default function Events() {
                       {e.summary}
                       <div className="font-mono text-xs text-muted-foreground">{e.external_id}</div>
                     </TableCell>
-                    <TableCell><SourceBadge source={e.source} /></TableCell>
+                    <TableCell>
+                      <SourceBadge source={e.source} />
+                      <div className="text-xs text-muted-foreground">{arrivedBy(e)}</div>
+                    </TableCell>
                     <TableCell className="text-right tabular-nums">{e.deliveries}</TableCell>
-                    <TableCell><StatusBadge status={e.status} /></TableCell>
-                    <TableCell><Refs ids={e.journal_ids} /></TableCell>
+                    <TableCell>
+                      <StatusBadge status={e.status} />
+                    </TableCell>
+                    <TableCell>
+                      <Refs ids={e.journal_ids} />
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -79,17 +95,27 @@ function ReviewPanel({ e }: { e: ExternalEvent }) {
         </p>
         <Input
           value={reason}
-          onChange={(ev) => { setReason(ev.target.value); setConfirming(false); rotateKey() }}
+          onChange={(ev) => {
+            setReason(ev.target.value)
+            setConfirming(false)
+            rotateKey()
+          }}
           placeholder="Reason (required)"
           className="max-w-md"
         />
         {apply.isError && <p className="text-destructive">{apply.error.message}</p>}
         {!confirming ? (
-          <Button disabled={!reason.trim()} onClick={() => setConfirming(true)}>Apply dividend</Button>
+          <Button disabled={!reason.trim()} onClick={() => setConfirming(true)}>
+            Apply dividend
+          </Button>
         ) : (
           <div className="flex gap-2">
-            <Button disabled={apply.isPending} onClick={() => apply.mutate({ eventId: e.id, reason, key })}>Confirm</Button>
-            <Button variant="ghost" onClick={() => setConfirming(false)}>Cancel</Button>
+            <Button disabled={apply.isPending} onClick={() => apply.mutate({ eventId: e.id, reason, key })}>
+              Confirm
+            </Button>
+            <Button variant="ghost" onClick={() => setConfirming(false)}>
+              Cancel
+            </Button>
           </div>
         )}
       </CardContent>

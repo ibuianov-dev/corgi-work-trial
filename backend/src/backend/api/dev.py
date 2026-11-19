@@ -6,16 +6,17 @@ from decimal import Decimal, InvalidOperation
 from fastapi import APIRouter
 
 from backend import services
-from backend.api.schemas import DividendReportIn, EventOut
+from backend.api.schemas import DividendReportIn, EventOut, FirePlaidWebhookIn
 from backend.auth import AnyUser, OpsUser
 from backend.clock import business_date
+from backend.config import get_settings
 from backend.domain.orders import MODEL_PORTFOLIO
 from backend.errors import ApiError
 from backend.integrations import alpaca
 from backend.integrations.custodian import Custodians
 from backend.models import Account
 from backend.money import ZERO, D
-from backend.runtime import get_custodians, now, reset
+from backend.runtime import get_custodians, now, plaid_client, reset
 from backend.store import DB
 
 
@@ -33,6 +34,28 @@ def _live_shares_before(c: Custodians, account: Account, symbol: str, ex_date: d
 
 
 router = APIRouter(prefix="/api/dev", tags=["dev (simulation)"])
+
+
+@router.post("/plaid/webhook", status_code=202)
+def fire_plaid_webhook(body: FirePlaidWebhookIn, _: OpsUser) -> dict[str, str]:
+    """Ask the Plaid sandbox to send a webhook for the customer's bank link. Plaid then calls our real
+    receiver (/api/webhooks/plaid), so the signature check runs end to end. ITEM_LOGIN_REQUIRED really
+    breaks the login (reset_login); the others only send the webhook, so a re-read still decides."""
+    plaid, url = plaid_client(), get_settings().plaid_webhook_url
+    if plaid is None:
+        raise ApiError(503, "plaid_not_configured", "Plaid isn't configured on this server.")
+    if not url:
+        raise ApiError(409, "webhooks_off", "Set PLAID_WEBHOOK_URL so Plaid knows where to send webhooks.")
+    with DB.tx() as s:
+        account = next(iter(s.accounts.values()))
+        token = account.bank.plaid_access_token if account.bank else None
+    if token is None:
+        raise ApiError(409, "no_plaid_bank", "Link a Plaid bank as the customer first.")
+    if body.code == "ITEM_LOGIN_REQUIRED":
+        plaid.sandbox_reset_login(token)
+    else:
+        plaid.sandbox_fire_webhook(token, "ITEM", body.code)
+    return {"status": "requested", "code": body.code, "webhook_url": url}
 
 
 @router.post("/reset", status_code=204)

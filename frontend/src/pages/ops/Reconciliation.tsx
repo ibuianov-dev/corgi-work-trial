@@ -40,7 +40,9 @@ export default function Reconciliation() {
                     <TableCell className="text-right">{fmt(i.kind, i.ledger)}</TableCell>
                     <TableCell className="text-right">{fmt(i.kind, i.custodian)}</TableCell>
                     <TableCell className="text-right">{fmt(i.kind, i.difference)}</TableCell>
-                    <TableCell><StatusBadge status={i.status} /></TableCell>
+                    <TableCell>
+                      <StatusBadge status={i.status} />
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>

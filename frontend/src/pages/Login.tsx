@@ -26,7 +26,9 @@ export default function Login() {
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle>Corgi Invest</CardTitle>
-          <CardDescription>Sign in as a customer or operations reviewer. Demo credentials are in the README.</CardDescription>
+          <CardDescription>
+            Sign in as a customer or operations reviewer. Demo credentials are in the README.
+          </CardDescription>
           <p className="text-xs text-muted-foreground">
             Sandbox demo: deposits, orders and bank linking run live on Alpaca and Plaid sandboxes; the October history,
             dividends and prices are simulated and labelled.
@@ -40,7 +42,13 @@ export default function Login() {
             </div>
             <div className="space-y-1">
               <Label htmlFor="password">Password</Label>
-              <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+              <Input
+                id="password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
             </div>
             {login.isError && <p className="text-sm text-destructive">{login.error.message}</p>}
             <Button type="submit" className="w-full" disabled={login.isPending}>

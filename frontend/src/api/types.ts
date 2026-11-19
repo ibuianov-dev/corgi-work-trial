@@ -20,7 +20,13 @@ export interface BankLink {
   mask: string
   source: string
   funding: "plaid_processor" | "plaid_processor_pending" | "alpaca_test_bank" | "alpaca_test_bank_pending" | "simulated"
+  connection: "ok" | "needs_reconnect" | "revoked" // set by Plaid webhooks; Plaid deposits need "ok"
+  connection_error: string | null // Plaid's error code, e.g. ITEM_LOGIN_REQUIRED
+  disconnect_at: string | null // Plaid warned the connection ends then
 }
+
+export type PlaidSandboxWebhook =
+  "ITEM_LOGIN_REQUIRED" | "LOGIN_REPAIRED" | "USER_PERMISSION_REVOKED" | "PENDING_DISCONNECT" | "NEW_ACCOUNTS_AVAILABLE"
 
 export type TransferStatus = "pending" | "settled" | "failed"
 

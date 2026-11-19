@@ -5,18 +5,22 @@ otherwise the simulated custodian.
 """
 
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import select
 
 from backend.clock import business_date
 from backend.domain import funding, orders, reconciliation
 from backend.domain.reconciliation import CustodianActivity
 from backend.errors import ApiError
-from backend.ingestion import poll_alpaca, poll_custodian
+from backend.ingestion import ingest, poll_alpaca, poll_custodian
 from backend.integrations import alpaca
+from backend.integrations import plaid as plaid_api
 from backend.integrations.custodian import Custodians
-from backend.integrations.plaid import PlaidClient
-from backend.models import OPEN_ORDER_STATUSES, Account, BankLink, Order, Transfer
+from backend.integrations.plaid import PlaidApiError, PlaidClient
+from backend.models import OPEN_ORDER_STATUSES, Account, BankLink, ExternalEvent, Order, Transfer
 from backend.money import ZERO, D
 from backend.store import Store
 
@@ -65,6 +69,26 @@ def _refresh_bank_link(client: alpaca.AlpacaClient, account: Account) -> None:
         log.error("Alpaca %s the test bank link; deposits stay unavailable until ops re-links", status.lower())
 
 
+class BankConnectionLost(ApiError):
+    """Plaid says the bank link is broken. Raised out of the deposit's transaction (which rolls
+    back), so the route records the new status in a fresh one: see record_connection."""
+
+    def __init__(self, bank_id: str, connection: str, error_code: str) -> None:
+        super().__init__(409, "bank_needs_reconnect", _CONNECTION_MESSAGES[connection])
+        self.bank_id, self.connection, self.error_code = bank_id, connection, error_code
+
+
+_CONNECTION_MESSAGES = {
+    plaid_api.NEEDS_RECONNECT: "Your bank connection needs to be refreshed. Reconnect your bank, then try again.",
+    plaid_api.REVOKED: "Access to your bank was removed. Link a bank again to deposit from it.",
+}
+
+
+def _require_connection(bank: BankLink) -> None:
+    if bank.connection != plaid_api.OK:
+        raise ApiError(409, "bank_needs_reconnect", _CONNECTION_MESSAGES[bank.connection])
+
+
 def deposit(
     s: Store, c: Custodians, account: Account, amount: Decimal, now: datetime, plaid: PlaidClient | None = None
 ) -> Transfer:
@@ -72,8 +96,16 @@ def deposit(
     funding.validate_deposit(amount)
     bank = account.bank
     if plaid and bank and bank.source == plaid.source and bank.plaid_access_token and bank.plaid_account_id:
-        # Check the bank can cover it before asking the custodian to pull the money.
-        funding.check_bank_balance(amount, plaid.available_balance(bank.plaid_access_token, bank.plaid_account_id))
+        _require_connection(bank)  # set by Plaid webhooks
+        # Check the bank can cover it before asking the custodian to pull the money. This is also
+        # the backstop for a missed webhook: an item error here marks the connection the same way.
+        try:
+            available = plaid.available_balance(bank.plaid_access_token, bank.plaid_account_id)
+        except PlaidApiError as e:
+            if e.is_item_error:
+                raise BankConnectionLost(bank.id, plaid_api.connection_for(e.error_code), e.error_code) from e
+            raise
+        funding.check_bank_balance(amount, available)
     if client := c.live(account):
         if account.bank and account.bank.funding in PENDING:  # don't even ask Alpaca: we know it's not ready
             raise ApiError(409, "bank_not_ready", "Alpaca is still approving this bank, usually about a minute.")
@@ -152,8 +184,79 @@ def link_bank(
         access_token,
     )
     bank.broker_relationship_id, bank.funding = relationship_id, method
+    bank.connection, bank.connection_error, bank.disconnect_at = plaid_api.OK, None, None  # a fresh link
     s.session.flush()
     s.session.refresh(account)
+    return bank
+
+
+# ---- bank connection (Plaid webhooks) ---------------------------------------------------
+
+
+def bank_by_item(s: Store, item_id: str) -> BankLink | None:
+    return s.session.scalar(select(BankLink).where(BankLink.plaid_item_id == item_id))
+
+
+def handle_plaid_webhook(
+    s: Store, plaid: PlaidClient, payload: dict[str, Any], body_sha256: str, now: datetime
+) -> ExternalEvent | None:
+    """A verified Plaid webhook → event recorded (deduped) → connection status re-read from Plaid.
+    Returns None for a bank link we don't know (e.g. linked before a demo reset)."""
+    bank = bank_by_item(s, str(payload.get("item_id", "")))
+    if bank is None:
+        return None
+    s.lock_account(bank.account_id)
+    ev, _ = ingest(s, plaid_api.webhook_event(payload, bank.account_id, body_sha256, now), now)
+    # Re-read even for a repeat delivery: harmless, and an identical later webhook (a second login
+    # error after a repair) has the same body hash, so it must not be skipped.
+    refresh_connection(s, plaid, bank, now, payload)
+    return ev
+
+
+def refresh_connection(
+    s: Store, plaid: PlaidClient, bank: BankLink, now: datetime, payload: dict[str, Any] | None = None
+) -> BankLink:
+    """Set the bank connection from Plaid's current answer, never from the order webhooks arrived
+    in. Revocation is the exception: it's final for this bank link, so the webhook alone sets it
+    and only linking a bank again clears it."""
+    if bank.plaid_access_token is None or bank.connection == plaid_api.REVOKED:
+        return bank
+    payload = payload or {}
+    code = str(payload.get("webhook_code", ""))
+    revoked_account = code == "USER_ACCOUNT_REVOKED" and payload.get("account_id") == bank.plaid_account_id
+    if code == "USER_PERMISSION_REVOKED" or revoked_account:
+        bank.connection, bank.connection_error = plaid_api.REVOKED, code
+    else:
+        error = plaid.item_error(bank.plaid_access_token)
+        bank.connection, bank.connection_error = plaid_api.connection_for(error), error
+    if code in ("PENDING_DISCONNECT", "PENDING_EXPIRATION"):
+        # Plaid says about 7 days out; use its time when the payload has one.
+        when = plaid_api.parse_when(payload.get("disconnect_time") or payload.get("consent_expiration_time"))
+        bank.disconnect_at = when or now + timedelta(days=7)
+    s.session.flush()
+    return bank
+
+
+def record_connection(s: Store, lost: BankConnectionLost) -> None:
+    """The deposit backstop's status change, written in its own transaction."""
+    bank = s.session.get(BankLink, lost.bank_id)
+    if bank is not None and bank.connection != plaid_api.REVOKED:
+        bank.connection, bank.connection_error = lost.connection, lost.error_code
+        s.session.flush()
+
+
+def reconnected(s: Store, plaid: PlaidClient, account: Account, now: datetime) -> BankLink:
+    """After Link update mode succeeds: same access token, so just re-read the bank link."""
+    s.lock_account(account.id)
+    bank = account.bank
+    if bank is None or bank.plaid_access_token is None:
+        raise ApiError(409, "no_plaid_bank", "There's no Plaid-linked bank to reconnect.")
+    if bank.connection == plaid_api.REVOKED:
+        raise ApiError(409, "bank_revoked", _CONNECTION_MESSAGES[plaid_api.REVOKED])
+    refresh_connection(s, plaid, bank, now)
+    if bank.connection == plaid_api.OK:
+        bank.disconnect_at = None  # update mode renews the connection
+    s.session.flush()
     return bank
 
 
@@ -200,6 +303,7 @@ def use_simulated_bank(s: Store, account: Account, now: datetime) -> BankLink:
     bank.institution, bank.account_name, bank.mask, bank.source = SIM_BANK
     bank.plaid_item_id = bank.plaid_account_id = bank.plaid_access_token = bank.broker_relationship_id = None
     bank.funding, bank.created_at = "simulated", now
+    bank.connection, bank.connection_error, bank.disconnect_at = plaid_api.OK, None, None
     s.session.flush()
     s.session.refresh(account)
     return bank

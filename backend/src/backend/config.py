@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     plaid_client_id: str = ""
     plaid_secret: str = ""
     plaid_env: Literal["sandbox"] = "sandbox"
+    plaid_webhook_url: str = ""  # public URL of /api/webhooks/plaid; empty = no webhooks (local dev)
     funding_mode: Literal["plaid_processor", "alpaca_direct"] = "plaid_processor"
 
     # Simulated custodian: seeded history, dividends, and everything when Alpaca is off.

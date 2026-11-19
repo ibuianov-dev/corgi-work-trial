@@ -14,6 +14,14 @@ from backend.models import OPEN_ORDER_STATUSES, Account, ExternalEvent, Normaliz
 from backend.store import Store
 
 Handler = Callable[[Store, ExternalEvent, datetime], None]
+
+
+def _recorded(_: Store, ev: ExternalEvent, __: datetime) -> None:
+    """Bank-connection events move no money. Their effect (the bank's connection status) needs a
+    fresh read from Plaid, so services.handle_plaid_webhook applies it; here they're just logged."""
+    ev.status = "processed"
+
+
 HANDLERS: dict[str, Handler] = {
     "transfer.settled": funding.on_transfer_settled,
     "transfer.failed": funding.on_transfer_failed,
@@ -21,6 +29,12 @@ HANDLERS: dict[str, Handler] = {
     "order.partially_filled": orders.on_order_partially_filled,
     "order.closed": orders.on_order_closed,
     "dividend.reported": dividends.on_dividend_reported,
+    "bank.item_error": _recorded,
+    "bank.access_revoked": _recorded,
+    "bank.login_repaired": _recorded,
+    "bank.pending_disconnect": _recorded,
+    "bank.notice": _recorded,
+    # "bank.numbers_changed" has no handler: it waits for ops review (pending_review).
 }
 
 

@@ -28,7 +28,8 @@ export const useOrders = () =>
   useQuery({
     queryKey: ["orders"],
     queryFn: api.orders,
-    refetchInterval: (q) => ((q.state.data as Order[] | undefined)?.some((o) => OPEN.includes(o.status)) ? POLL_MS : false),
+    refetchInterval: (q) =>
+      (q.state.data as Order[] | undefined)?.some((o) => OPEN.includes(o.status)) ? POLL_MS : false,
   })
 
 export const useTransactions = () => useQuery({ queryKey: ["transactions"], queryFn: api.transactions })
@@ -66,6 +67,10 @@ export function useDeposit() {
     mutationFn: ({ amount, key }: { amount: string; key: string }) => api.deposit(amount, key),
     retry: retryNetworkErrors,
     onSuccess: () => qc.invalidateQueries(),
+    // The balance check can find the bank disconnected: refetch so Cash shows "Reconnect".
+    onError: (e) => {
+      if (e instanceof ApiError && e.code === "bank_needs_reconnect") qc.invalidateQueries({ queryKey: ["portfolio"] })
+    },
   })
 }
 
@@ -93,7 +98,23 @@ export function useResetDemo() {
   return useMutation({ mutationFn: api.resetDemo, onSuccess: () => qc.invalidateQueries() })
 }
 
-export const useCreateLinkToken = () => useMutation({ mutationFn: api.createLinkToken })
+export const useCreateLinkToken = () => useMutation({ mutationFn: (update: boolean) => api.createLinkToken(update) })
+
+/** After Link update mode: the server re-reads the bank from Plaid. */
+export function useReconnected() {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: api.reconnected, onSuccess: () => qc.invalidateQueries() })
+}
+
+/** Ops (dev): ask the Plaid sandbox to send a webhook. It arrives at the server, not here, so
+ *  refetch a few seconds later to show its effect. */
+export function useFirePlaidWebhook() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: api.firePlaidWebhook,
+    onSuccess: () => setTimeout(() => qc.invalidateQueries(), 4000),
+  })
+}
 
 export function useLinkBank() {
   const qc = useQueryClient()

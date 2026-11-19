@@ -17,7 +17,15 @@ export default function Invest() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    invest.mutate({ amount, key }, { onSuccess: () => { setAmount(""); rotateKey() } })
+    invest.mutate(
+      { amount, key },
+      {
+        onSuccess: () => {
+          setAmount("")
+          rotateKey()
+        },
+      },
+    )
   }
 
   return (
@@ -50,8 +58,18 @@ export default function Invest() {
               </Link>
             </div>
             <form onSubmit={submit} className="flex max-w-sm gap-2">
-              <Input placeholder="0.00" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); rotateKey() }} />
-              <Button type="submit" disabled={invest.isPending}>Invest</Button>
+              <Input
+                placeholder="0.00"
+                inputMode="decimal"
+                value={amount}
+                onChange={(e) => {
+                  setAmount(e.target.value)
+                  rotateKey()
+                }}
+              />
+              <Button type="submit" disabled={invest.isPending}>
+                Invest
+              </Button>
             </form>
             <p className="text-sm text-muted-foreground">
               {p.funding_mode === "live" && p.live_available_cash !== null
@@ -64,9 +82,7 @@ export default function Invest() {
       </Async>
 
       <section className="space-y-2">
-        <h2 className="flex items-center gap-2 font-medium">
-          Orders
-        </h2>
+        <h2 className="flex items-center gap-2 font-medium">Orders</h2>
         <Async q={orders} empty={(d) => d.length === 0}>
           {(list) => (
             <Table>
@@ -89,8 +105,12 @@ export default function Invest() {
                     <TableCell className="text-right">
                       {o.filled_qty ? `${o.filled_qty} @ ${money(o.filled_avg_price!)}` : "—"}
                     </TableCell>
-                    <TableCell><StatusBadge status={o.status} /></TableCell>
-                    <TableCell><SourceBadge source={o.source} /></TableCell>
+                    <TableCell>
+                      <StatusBadge status={o.status} />
+                    </TableCell>
+                    <TableCell>
+                      <SourceBadge source={o.source} />
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
