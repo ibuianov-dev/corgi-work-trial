@@ -36,6 +36,7 @@ export const useEvents = () => useQuery({ queryKey: ["events"], queryFn: api.eve
 export const useCorrections = () => useQuery({ queryKey: ["corrections"], queryFn: api.corrections })
 export const useReconciliation = () => useQuery({ queryKey: ["reconciliation"], queryFn: api.reconciliation })
 export const useLedger = () => useQuery({ queryKey: ["ledger"], queryFn: api.ledger })
+export const useIntegrationLog = () => useQuery({ queryKey: ["integration-log"], queryFn: api.integrationLog })
 
 export function useLogin() {
   const qc = useQueryClient()

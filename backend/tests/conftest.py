@@ -15,6 +15,9 @@ if "supabase" in TEST_DB:
 # Environment beats .env, so nothing in the test run can reach the real database.
 os.environ["DATABASE_URL"] = TEST_DB
 os.environ["DATABASE_URL_DIRECT"] = TEST_DB
+# No network in tests: the real Alpaca sandbox is off; live behavior is tested with a fake transport.
+for _key in ("ALPACA_API_KEY", "ALPACA_API_SECRET", "ALPACA_ACCOUNT_ID"):
+    os.environ[_key] = ""
 
 import pytest  # noqa: E402
 from alembic import command  # noqa: E402
@@ -22,8 +25,8 @@ from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import create_engine, text  # noqa: E402
 
-from backend.integrations.fake_broker import FakeBroker  # noqa: E402
-from backend.runtime import get_broker, reset  # noqa: E402
+from backend.integrations.custodian import Custodians  # noqa: E402
+from backend.runtime import get_custodians, reset  # noqa: E402
 from backend.store import DB, Store, sqlalchemy_url  # noqa: E402
 
 NOW = datetime(2026, 11, 18, 12, 0, tzinfo=UTC)
@@ -46,11 +49,11 @@ def database():
 
 
 @pytest.fixture
-def seeded() -> tuple[Store, FakeBroker]:
+def seeded() -> tuple[Store, Custodians]:
     """A freshly seeded database and an open transaction on it (committed at the end)."""
     reset()
     with DB.tx() as s:
-        yield s, get_broker(s)
+        yield s, get_custodians(s)
 
 
 @pytest.fixture

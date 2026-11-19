@@ -24,18 +24,25 @@ uv run pytest
 uv run ruff check src tests migrations && uv run ruff format src tests migrations
 ```
 
-## Current stage: Postgres, simulated custodian
+## Current stage: Postgres + live Alpaca sandbox
 
 - **Storage:** Postgres on Supabase. `models.py` holds the tables (SQLAlchemy, mapped as
   dataclasses); `store.py` gives each request one session and one transaction that rolls back
   on error. The database enforces dedupe (`UNIQUE(source, external_id)`), the five ledger
   accounts, whole-cent USD entries, statement version uniqueness and non-empty correction reasons.
-- **Custodian:** `integrations/fake_broker.py` simulates Alpaca, keeping its own books in
-  `sim_broker_*` tables. It settles deposits after `SIM_SETTLE_SECONDS`, fills orders after
-  `SIM_FILL_SECONDS` at the documented price table, and reports dividends on request. Its events
-  are labelled `simulated:alpaca`.
+- **Custodians** (`integrations/custodian.py`):
+  - **Alpaca Broker API sandbox (live)** for the demo customer's account: new deposits (ACH),
+    notional orders, status by polling, and cash/positions/transfers/fills for reconciliation.
+    Every call is written, sanitized, to `integration_log` (ops → Integrations → Export JSON).
+  - **Simulated custodian** for what the sandbox can't do: the seeded October history and
+    dividends. Also used for everything when Alpaca isn't configured (tests, offline dev).
+- **One-time Alpaca setup:** `uv run python -m backend.integrations.alpaca_setup` opens the demo
+  customer's sandbox account (fictional data), links Alpaca's test bank and prints
+  `ALPACA_ACCOUNT_ID` for `.env` / Vercel. Then reset the demo data.
+- **Market hours:** the sandbox fills orders 9:30–16:00 ET; outside that they stay `accepted`.
+  Sandbox ACH deposits complete in about five minutes.
 - **Seed:** `seed.py` replays the demo story through the real code paths (no hand-written
-  ledger rows).
+  ledger rows). Resets keep `integration_log`.
 
 ## Layout
 
@@ -50,7 +57,7 @@ src/backend/
   ingestion.py       normalize → dedupe (source, external_id) → dispatch; custodian polling
   services.py        use cases called by routes (the only callers of integrations, with ingestion)
   domain/            pure logic: ledger, valuation, returns, funding, orders, dividends, reconciliation
-  integrations/      fake_broker (simulated Alpaca)
+  integrations/      alpaca (live client + mapping), alpaca_setup, fake_broker (simulated), custodian
   api/               routes + schemas (mirror frontend/src/api/types.ts)
   seed.py, runtime.py
 migrations/          Alembic (runs over DATABASE_URL_DIRECT)
@@ -63,7 +70,7 @@ migrations/          Alembic (runs over DATABASE_URL_DIRECT)
 | any | POST | `/api/auth/login`, `/api/auth/logout` · GET `/api/me`, `/api/health` |
 | customer | GET | `/api/portfolio`, `/api/orders`, `/api/transactions`, `/api/statements` |
 | customer | POST | `/api/deposits`, `/api/invest` (`{"amount": "250.00"}`) |
-| ops | GET | `/api/ops/events`, `/api/ops/corrections`, `/api/ops/reconciliation`, `/api/ops/ledger` |
+| ops | GET | `/api/ops/events`, `/api/ops/corrections`, `/api/ops/reconciliation`, `/api/ops/ledger`, `/api/ops/integration-log` |
 | ops | POST | `/api/ops/events/{id}/apply` (`{"reason": "..."}`) |
 | dev | POST | `/api/dev/reset` · `/api/dev/custodian/dividends` (ops; simulate a dividend report) |
 

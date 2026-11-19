@@ -21,7 +21,7 @@ export interface BankLink {
   source: string
 }
 
-export type TransferStatus = "pending" | "settled"
+export type TransferStatus = "pending" | "settled" | "failed"
 
 export interface Transfer {
   id: string
@@ -187,4 +187,14 @@ export interface Journal {
 export interface Ledger {
   balances: LedgerEntry[]
   journals: Journal[]
+}
+
+export interface IntegrationLogEntry {
+  id: number
+  at: string
+  direction: string
+  service: string
+  endpoint: string
+  status: number | null
+  body: Record<string, unknown> | null
 }

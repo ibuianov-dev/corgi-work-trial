@@ -67,11 +67,15 @@ def mark_submitted(o: Order, broker_order_id: str) -> None:
     o.status = "accepted"
 
 
-def on_order_filled(s: Store, ev: ExternalEvent, now: datetime) -> None:
+def _order_for(s: Store, ev: ExternalEvent) -> Order | None:
     o = next((o for o in s.orders.values() if o.broker_order_id == ev.payload["order_id"]), None)
     if o is None:
-        ev.status = "pending_review"
-        return
+        ev.status = "pending_review"  # the custodian knows an order we don't: ops must look
+    return o
+
+
+def _post_fill(s: Store, o: Order, ev: ExternalEvent, now: datetime) -> None:
+    """Post what was actually bought: qty and cash as the custodian reports them."""
     qty, price, cash = D(ev.payload["qty"]), D(ev.payload["price"]), D(ev.payload["notional"])
     j = ledger.post_journal(
         s,
@@ -92,6 +96,31 @@ def on_order_filled(s: Store, ev: ExternalEvent, now: datetime) -> None:
         external_ref=ev.payload["activity_id"],
         meta={"event_id": ev.id},
     )
-    o.status, o.filled_qty, o.filled_avg_price, o.filled_at, o.journal_id = "filled", qty, price, ev.occurred_at, j.id
+    o.filled_qty, o.filled_avg_price, o.filled_at, o.journal_id = qty, price, ev.occurred_at, j.id
     ev.journal_ids = [j.id]
+
+
+def on_order_filled(s: Store, ev: ExternalEvent, now: datetime) -> None:
+    if (o := _order_for(s, ev)) is None:
+        return
+    _post_fill(s, o, ev, now)
+    o.status = "filled"  # no longer open, so its cash reservation is released
+    ev.status = "processed"
+
+
+def on_order_partially_filled(s: Store, ev: ExternalEvent, now: datetime) -> None:
+    """Still open: the full notional stays reserved; the fill is posted when the order closes."""
+    if (o := _order_for(s, ev)) is None:
+        return
+    o.status = "partially_filled"
+    ev.status = "processed"
+
+
+def on_order_closed(s: Store, ev: ExternalEvent, now: datetime) -> None:
+    """Canceled / expired / rejected. Posts any partial fill; the rest of the reservation is released."""
+    if (o := _order_for(s, ev)) is None:
+        return
+    if "qty" in ev.payload:
+        _post_fill(s, o, ev, now)
+    o.status = "rejected" if ev.payload.get("status") == "rejected" else "canceled"
     ev.status = "processed"

@@ -8,14 +8,18 @@ from collections.abc import Callable
 from datetime import datetime
 
 from backend.domain import dividends, funding, orders
+from backend.integrations import alpaca
 from backend.integrations.fake_broker import FakeBroker, to_event
-from backend.models import Account, ExternalEvent, NormalizedEvent
+from backend.models import OPEN_ORDER_STATUSES, Account, ExternalEvent, NormalizedEvent
 from backend.store import Store
 
 Handler = Callable[[Store, ExternalEvent, datetime], None]
 HANDLERS: dict[str, Handler] = {
     "transfer.settled": funding.on_transfer_settled,
+    "transfer.failed": funding.on_transfer_failed,
     "order.filled": orders.on_order_filled,
+    "order.partially_filled": orders.on_order_partially_filled,
+    "order.closed": orders.on_order_closed,
     "dividend.reported": dividends.on_dividend_reported,
 }
 
@@ -52,4 +56,28 @@ def poll_custodian(s: Store, broker: FakeBroker, account: Account, now: datetime
     activities = broker.activities(account.broker_account_id, now, after=s.cursor(account.id))
     created = sum(ingest(s, to_event(a, account.id), now)[1] for a in activities)
     s.set_cursor(account.id, now)
+    return created
+
+
+def poll_alpaca(s: Store, client: alpaca.AlpacaClient, account: Account, now: datetime) -> int:
+    """Look up our pending transfers and open orders at Alpaca and ingest any status change.
+
+    Only things we're waiting on are polled, so a quiet account makes no calls. Each status
+    maps to a stable external id, so seeing the same status again is deduped.
+    """
+    created = 0
+    pending = [
+        t for t in s.transfers.values()
+        if t.account_id == account.id and t.status == "pending" and t.source == alpaca.SOURCE
+    ]  # fmt: skip
+    if pending:
+        theirs = {t["id"]: t for t in client.list_transfers(account.broker_account_id)}
+        for t in pending:
+            if (data := theirs.get(t.external_id)) and (n := alpaca.transfer_event(data, account.id)):
+                created += ingest(s, n, now)[1]
+    for o in s.orders.values():
+        if o.account_id == account.id and o.status in OPEN_ORDER_STATUSES and o.source == alpaca.SOURCE:
+            assert o.broker_order_id is not None
+            if n := alpaca.order_event(client.get_order(account.broker_account_id, o.broker_order_id), account.id):
+                created += ingest(s, n, now)[1]
     return created

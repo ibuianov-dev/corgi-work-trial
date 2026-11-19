@@ -46,7 +46,7 @@ def transactions_out(s: Store, account: Account) -> list[TransactionOut]:
             )
         )
     for t in s.transfers.values():
-        if t.account_id == account.id and t.status == "pending":
+        if t.account_id == account.id and t.status in ("pending", "failed"):
             rows.append(
                 TransactionOut(
                     id=t.id,
@@ -54,8 +54,8 @@ def transactions_out(s: Store, account: Account) -> list[TransactionOut]:
                     kind="deposit",
                     description=f"Deposit from {account.bank.account_name} ••{account.bank.mask}",
                     amount=t.amount,
-                    status="pending",
-                    available_from=t.available_from,
+                    status=t.status,
+                    available_from=t.available_from if t.status == "pending" else None,
                     journal_id=None,
                     source=t.source,
                 )

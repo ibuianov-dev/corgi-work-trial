@@ -15,9 +15,9 @@ from tests.conftest import NOW
 
 
 def test_duplicate_event_has_a_single_effect(seeded):
-    s, broker = seeded
+    s, c = seeded
     cash_before = ledger.balance(s, "A-1", ledger.CUSTOMER_CASH)
-    first = broker.activities("brk_demo_0001", NOW)[0]
+    first = c.sim.activities("brk_demo_0001", NOW)[0]
     ev, created = ingest(s, to_event(first, "A-1"), NOW)
     assert not created and ev.deliveries == 2
     assert ledger.balance(s, "A-1", ledger.CUSTOMER_CASH) == cash_before
@@ -44,25 +44,25 @@ def test_allocation_minimum():
 
 
 def test_invest_reserves_cash_then_fill_releases_it(seeded):
-    s, broker = seeded
+    s, c = seeded
     account = s.accounts["A-1"]
-    placed = services.invest(s, broker, account, D("1000.00"), NOW)
+    placed = services.invest(s, c, account, D("1000.00"), NOW)
     assert orders.reserved_cash(s, "A-1") == D("1000.00")
     assert orders.available_cash(s, "A-1") == D("2000.00")
     with pytest.raises(ApiError):
-        services.invest(s, broker, account, D("2000.01"), NOW)
+        services.invest(s, c, account, D("2000.01"), NOW)
 
-    services.sync(s, broker, NOW + timedelta(seconds=10))
+    services.sync(s, c, NOW + timedelta(seconds=10))
     assert all(o.status == "filled" and o.journal_id for o in placed)
     assert orders.reserved_cash(s, "A-1") == 0
     assert ledger.balance(s, "A-1", ledger.CUSTOMER_CASH) == D("2000.00")
 
 
 def test_deposit_is_pending_until_the_custodian_settles_it(seeded):
-    s, broker = seeded
-    t = services.deposit(s, broker, s.accounts["A-1"], D("250.00"), NOW)
+    s, c = seeded
+    t = services.deposit(s, c, s.accounts["A-1"], D("250.00"), NOW)
     assert t.status == "pending" and ledger.contributions(s, "A-1") == D("12000.00")
-    services.sync(s, broker, NOW + timedelta(minutes=5))
+    services.sync(s, c, NOW + timedelta(minutes=5))
     assert t.status == "settled" and ledger.contributions(s, "A-1") == D("12250.00")
 
 
@@ -103,23 +103,23 @@ def test_late_dividend_re_versions_later_months_too(seeded):
 
 
 def test_reconciliation_flags_then_clears_the_dividend(seeded):
-    s, broker = seeded
+    s, c = seeded
     account = s.accounts["A-1"]
-    cash = next(i for i in services.reconcile(s, broker, account, NOW) if i.key == "cash")
+    cash = next(i for i in services.reconcile(s, c, account, NOW) if i.key == "cash")
     assert cash.status == "amount_mismatch" and cash.difference == D("7.63") and "div_" in (cash.note or "")
 
     report = next(e for e in s.events.values() if e.type == "dividend.reported")
     dividends.apply_reported_dividend(s, report.id, actor="ops@corgi.demo", reason="Late", now=NOW)
-    assert all(i.status == "matched" for i in services.reconcile(s, broker, account, NOW))
+    assert all(i.status == "matched" for i in services.reconcile(s, c, account, NOW))
 
 
 def test_evening_pacific_deposit_is_dated_on_the_us_business_day(seeded):
     """8pm Pacific on Nov 18 is already Nov 19 in UTC, but it's a Nov 18 business event."""
-    s, broker = seeded
+    s, c = seeded
     evening_pt = datetime(2026, 11, 19, 4, 0, tzinfo=UTC)  # Nov 18, 8pm PT / 11pm ET
-    t = services.deposit(s, broker, s.accounts["A-1"], D("100.00"), evening_pt)
+    t = services.deposit(s, c, s.accounts["A-1"], D("100.00"), evening_pt)
     assert t.available_from == date(2026, 11, 18)
 
-    services.sync(s, broker, evening_pt + timedelta(minutes=1))
+    services.sync(s, c, evening_pt + timedelta(minutes=1))
     settled = next(e for e in s.events.values() if e.payload.get("transfer_id") == t.external_id)
     assert s.journals[settled.journal_ids[0]].effective_date == date(2026, 11, 18)

@@ -72,3 +72,13 @@ def on_transfer_settled(s: Store, ev: ExternalEvent, now: datetime) -> None:
     t.settled_at = ev.occurred_at
     ev.journal_ids = [j.id]
     ev.status = "processed"
+
+
+def on_transfer_failed(s: Store, ev: ExternalEvent, now: datetime) -> None:
+    """Canceled / rejected / returned ACH. Nothing was posted, so nothing to reverse."""
+    t = next((t for t in s.transfers.values() if t.external_id == ev.payload["transfer_id"]), None)
+    if t is None:
+        ev.status = "pending_review"
+        return
+    t.status = "failed"
+    ev.status = "processed"

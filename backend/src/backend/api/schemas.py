@@ -59,7 +59,7 @@ class TransferOut(Schema):
     id: str
     external_id: str | None
     amount: Dec
-    status: Literal["pending", "settled"]
+    status: Literal["pending", "settled", "failed"]
     initiated_at: datetime
     settled_at: datetime | None
     available_from: date
@@ -265,3 +265,13 @@ class JournalOut(Schema):
 class LedgerOut(Schema):
     balances: list[EntryOut]
     journals: list[JournalOut]
+
+
+class IntegrationLogOut(Schema):
+    id: int
+    at: datetime
+    direction: str
+    service: str
+    endpoint: str
+    status: int | None
+    body: dict | None

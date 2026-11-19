@@ -22,6 +22,7 @@ from backend.models import (
     Correction,
     ExternalEvent,
     IdCounter,
+    IntegrationLog,
     Journal,
     Order,
     Price,
@@ -127,7 +128,9 @@ class Store:
         return not self.session.scalar(select(func.count()).select_from(User))
 
     def truncate_all(self) -> None:
-        names = ", ".join(t.name for t in Base.metadata.sorted_tables)
+        """Wipe demo data. integration_log is kept: it's the sandbox evidence and must survive resets."""
+        keep = {IntegrationLog.__tablename__}
+        names = ", ".join(t.name for t in Base.metadata.sorted_tables if t.name not in keep)
         self.session.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
 
 

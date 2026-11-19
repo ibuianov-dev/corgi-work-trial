@@ -18,10 +18,27 @@ class Settings(BaseSettings):
     cookie_name: str = "corgi_session"
     cookie_secure: bool = False  # True in production (HTTPS)
 
-    # Simulation controls (no integrations yet: the custodian is a fake in-memory broker).
+    # Alpaca Broker API (sandbox only). Live custody is on when key, secret and account id are set;
+    # otherwise everything runs on the simulated custodian (tests, offline dev).
+    alpaca_api_key: str = ""
+    alpaca_api_secret: str = ""
+    alpaca_base_url: str = "https://broker-api.sandbox.alpaca.markets"
+    alpaca_account_id: str = ""  # the demo customer's Alpaca account (created by alpaca_setup)
+
+    # Simulated custodian: seeded history, dividends, and everything when Alpaca is off.
     enable_dev_routes: bool = True
     sim_settle_seconds: int = 30  # how long a new deposit takes to settle at the fake custodian
     sim_fill_seconds: int = 3  # how long a new order takes to fill
+
+    @property
+    def alpaca_enabled(self) -> bool:
+        return bool(self.alpaca_api_key and self.alpaca_api_secret and self.alpaca_account_id)
+
+    @model_validator(mode="after")
+    def _sandbox_only(self) -> Self:
+        if "sandbox" not in self.alpaca_base_url:
+            raise ValueError("ALPACA_BASE_URL must be the Broker API sandbox; production is never allowed")
+        return self
 
     @model_validator(mode="after")
     def _prod_needs_real_secret(self) -> Self:

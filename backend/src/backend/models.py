@@ -112,7 +112,7 @@ class Transfer(Base):
     settled_at: Mapped[dt.datetime | None] = mapped_column(TS, default=None)
     __table_args__ = (
         CheckConstraint("amount > 0", name="ck_transfers_positive"),
-        CheckConstraint("status in ('pending', 'settled')", name="ck_transfers_status"),
+        CheckConstraint("status in ('pending', 'settled', 'failed')", name="ck_transfers_status"),
     )
 
 

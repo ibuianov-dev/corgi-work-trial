@@ -17,7 +17,7 @@ export function SourceBadge({ source }: { source: string }) {
 }
 
 const GOOD = ["filled", "settled", "matched", "processed", "paid"]
-const BAD = ["rejected", "canceled", "amount_mismatch", "missing_in_ledger", "missing_at_custodian"]
+const BAD = ["failed", "rejected", "canceled", "amount_mismatch", "missing_in_ledger", "missing_at_custodian"]
 
 export function StatusBadge({ status }: { status: string }) {
   const key = status.split(" ")[0]

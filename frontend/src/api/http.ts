@@ -4,6 +4,7 @@
 import type {
   Correction,
   ExternalEvent,
+  IntegrationLogEntry,
   Ledger,
   Order,
   Portfolio,
@@ -63,6 +64,7 @@ export const api = {
   corrections: () => get<Correction[]>("/ops/corrections"),
   reconciliation: () => get<Reconciliation>("/ops/reconciliation"),
   ledger: () => get<Ledger>("/ops/ledger"),
+  integrationLog: () => get<IntegrationLogEntry[]>("/ops/integration-log?limit=500"),
   applyDividend: (eventId: string, reason: string) => post<Correction>(`/ops/events/${eventId}/apply`, { reason }),
 
   resetDemo: () => post<null>("/dev/reset"),

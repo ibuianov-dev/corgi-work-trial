@@ -20,6 +20,7 @@ from argon2 import PasswordHasher
 from backend.config import Settings
 from backend.domain import funding, returns
 from backend.ingestion import ingest, poll_custodian
+from backend.integrations.custodian import Custodians
 from backend.integrations.fake_broker import FakeBroker, to_event
 from backend.models import Account, BankLink, Price, User
 from backend.money import D
@@ -68,7 +69,9 @@ def seed(s: Store, settings: Settings) -> None:
         s.add(Price(sym, day, D(close), PRICE_SOURCE))
     s.users["U-1"] = User("U-1", "customer@corgi.demo", "Alex Rivera", "customer", ph.hash(DEMO_PASSWORD))
     s.users["U-2"] = User("U-2", "ops@corgi.demo", "Sam Ortiz", "ops", ph.hash(DEMO_PASSWORD))
-    s.accounts["A-1"] = Account("A-1", "U-1", "brk_demo_0001", "active")
+    # The customer's custodian account: the real Alpaca sandbox account when configured, so new
+    # activity goes live there; the seeded October history stays on the simulated custodian.
+    s.accounts["A-1"] = Account("A-1", "U-1", settings.alpaca_account_id or "brk_demo_0001", "active")
     s.add(
         BankLink(
             "BL-1", "A-1", "First Platypus Bank", "Plaid Checking", "0000", "simulated:plaid", at("2026-10-01T12:00:00")
@@ -95,7 +98,7 @@ def seed(s: Store, settings: Settings) -> None:
     deposit("10000.00", "2026-10-02T14:03:00", "2026-10-05T13:00:00")
     poll("2026-10-05T13:02:11")
 
-    invest(s, broker, account, D("9000.00"), at("2026-10-06T14:31:00"))
+    invest(s, Custodians(sim=broker), account, D("9000.00"), at("2026-10-06T14:31:00"))
     poll("2026-10-06T14:31:20")
 
     deposit("2000.00", "2026-10-20T16:41:00", "2026-10-22T13:00:00")

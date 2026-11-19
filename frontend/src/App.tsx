@@ -14,6 +14,7 @@ import Events from "@/pages/ops/Events"
 import Corrections from "@/pages/ops/Corrections"
 import Reconciliation from "@/pages/ops/Reconciliation"
 import LedgerPage from "@/pages/ops/Ledger"
+import Integrations from "@/pages/ops/Integrations"
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: 5_000 } },
@@ -40,6 +41,7 @@ const NAV: Record<Role, { to: string; label: string }[]> = {
     { to: "/ops/corrections", label: "Corrections" },
     { to: "/ops/reconciliation", label: "Reconciliation" },
     { to: "/ops/ledger", label: "Ledger" },
+    { to: "/ops/integrations", label: "Integrations" },
   ],
 }
 
@@ -113,6 +115,7 @@ const router = createBrowserRouter([
       { path: "corrections", element: <Corrections /> },
       { path: "reconciliation", element: <Reconciliation /> },
       { path: "ledger", element: <LedgerPage /> },
+      { path: "integrations", element: <Integrations /> },
     ],
   },
   { path: "*", element: <Navigate to="/login" replace /> },

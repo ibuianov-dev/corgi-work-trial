@@ -63,10 +63,18 @@ class FakeBroker:
     # ---- custodian-side events -----------------------------------------------------
 
     def report_dividend(
-        self, account_id: str, symbol: str, ex_date: date, pay_date: date, per_share: Decimal, reported_at: datetime
+        self,
+        account_id: str,
+        symbol: str,
+        ex_date: date,
+        pay_date: date,
+        per_share: Decimal,
+        reported_at: datetime,
+        extra_shares: Decimal = ZERO,
     ) -> SimActivity:
-        """The custodian pays a dividend on pay_date but only reports it at reported_at."""
-        entitled = self._position(account_id, symbol, before=ex_date)
+        """The custodian pays a dividend on pay_date but only reports it at reported_at.
+        `extra_shares`: shares held at the live custodian, which are entitled too."""
+        entitled = self._position(account_id, symbol, before=ex_date) + extra_shares
         act = SimActivity(
             id=self._id("div"),
             broker_account_id=account_id,

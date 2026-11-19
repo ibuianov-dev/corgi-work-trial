@@ -1,10 +1,12 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
+from sqlalchemy import select
 
 from backend import services
 from backend.api.schemas import (
     CorrectionOut,
     EntryOut,
     EventOut,
+    IntegrationLogOut,
     JournalOut,
     LedgerOut,
     ReasonIn,
@@ -14,7 +16,8 @@ from backend.api.schemas import (
 from backend.auth import OpsUser
 from backend.domain import ledger
 from backend.domain.dividends import apply_reported_dividend
-from backend.runtime import get_broker, now
+from backend.models import IntegrationLog
+from backend.runtime import get_custodians, now
 from backend.store import DB
 
 router = APIRouter(prefix="/api/ops", tags=["ops"])
@@ -23,7 +26,7 @@ router = APIRouter(prefix="/api/ops", tags=["ops"])
 @router.get("/events", response_model=list[EventOut])
 def list_events(_: OpsUser) -> list[EventOut]:
     with DB.tx() as s:
-        services.sync(s, get_broker(s), now())
+        services.sync(s, get_custodians(s), now())
         events = sorted(s.events.values(), key=lambda e: (e.received_at, e.id), reverse=True)
         return [EventOut.model_validate(e) for e in events]
 
@@ -47,18 +50,18 @@ def list_corrections(_: OpsUser) -> list[CorrectionOut]:
 def get_reconciliation(_: OpsUser) -> ReconciliationOut:
     with DB.tx() as s:
         t = now()
-        broker = get_broker(s)
-        services.sync(s, broker, t)
+        c = get_custodians(s)
+        services.sync(s, c, t)
         items = []
         for account in s.accounts.values():
-            items += services.reconcile(s, broker, account, t)
+            items += services.reconcile(s, c, account, t)
         return ReconciliationOut(as_of=t, items=[ReconItemOut.model_validate(i) for i in items])
 
 
 @router.get("/ledger", response_model=LedgerOut)
 def get_ledger(_: OpsUser) -> LedgerOut:
     with DB.tx() as s:
-        services.sync(s, get_broker(s), now())
+        services.sync(s, get_custodians(s), now())
         balances = []
         for account in s.accounts.values():
             for (acct, unit), amount in sorted(ledger.balances(s, account.id).items()):
@@ -80,3 +83,11 @@ def get_ledger(_: OpsUser) -> LedgerOut:
             for j in reversed(list(s.journals.values()))
         ]
         return LedgerOut(balances=balances, journals=journals)
+
+
+@router.get("/integration-log", response_model=list[IntegrationLogOut])
+def get_integration_log(_: OpsUser, limit: int = Query(200, ge=1, le=1000)) -> list[IntegrationLogOut]:
+    """Sanitized external calls, newest first: the sandbox evidence for the submission."""
+    with DB.tx() as s:
+        rows = s.session.scalars(select(IntegrationLog).order_by(IntegrationLog.id.desc()).limit(limit))
+        return [IntegrationLogOut.model_validate(r) for r in rows]
