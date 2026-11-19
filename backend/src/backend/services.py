@@ -30,14 +30,27 @@ log = logging.getLogger(__name__)
 SIM_BANK = ("First Platypus Bank", "Simulated Checking", "0000", "simulated:plaid")
 
 
-def sync(s: Store, c: Custodians, now: datetime) -> None:
-    """Poll the custodians for every account (the polling integration, run on read)."""
+# Pages refresh several queries at once (portfolio, orders, history), each one syncing, and open
+# orders refresh every 3 s. Asking Alpaca once per account per interval sees the same changes.
+ALPACA_POLL_INTERVAL = timedelta(seconds=5)
+
+
+def sync(s: Store, c: Custodians, now: datetime, *, fresh: bool = False) -> None:
+    """Poll the custodians for every account (the polling integration, run on read). Alpaca is
+    asked at most once per ALPACA_POLL_INTERVAL per account; `fresh` skips that wait, for paths
+    that act on the result (invest, reconciliation)."""
     for account in s.accounts.values():
-        s.lock_account(account.id)
+        s.lock_account(account.id)  # a concurrent sync finishes first, so its poll time is visible
         poll_custodian(s, c.sim, account, now)  # seeded history + simulated dividends
-        if client := c.at_alpaca(account):
+        if (client := c.at_alpaca(account)) and (fresh or not _polled_recently(s, account.id, now)):
             poll_alpaca(s, client, account, now)
             _refresh_bank_link(client, account)
+            s.set_alpaca_polled(account.id, now)
+
+
+def _polled_recently(s: Store, account_id: str, now: datetime) -> bool:
+    last = s.alpaca_polled_at(account_id)
+    return last is not None and timedelta(0) <= now - last < ALPACA_POLL_INTERVAL
 
 
 PENDING_PLAID = "plaid_processor_pending"
@@ -381,16 +394,22 @@ def reconcile(s: Store, c: Custodians, account: Account, now: datetime) -> list[
 
     if client := c.at_alpaca(account):
         aid = account.broker_account_id
+
+        def this_run(record: dict) -> bool:
+            """False for transfers and orders from before the last demo reset, which swept them out."""
+            created = alpaca.parse_ts(record.get("created_at"))
+            return account.live_since is None or created is None or created >= account.live_since
+
         cash += D(client.trading_account(aid)["cash"])
         for p in client.positions(aid):
             positions[p["symbol"]] = positions.get(p["symbol"], ZERO) + D(p["qty"])
-        for t in client.list_transfers(aid):
+        for t in filter(this_run, client.list_transfers(aid)):
             if t.get("status") == "COMPLETE" and t.get("direction") == "INCOMING":
                 day = alpaca.parse_ts(t.get("updated_at"))
                 amount = D(t["amount"])
                 label = _label("Deposit", None, day and business_date(day), amount, "Alpaca")
                 acts.append(CustodianActivity(t["id"], label, amount))
-        for o in client.list_orders(aid):
+        for o in filter(this_run, client.list_orders(aid)):
             if D(o.get("filled_qty") or "0") > 0:
                 day = alpaca.parse_ts(o.get("filled_at"))
                 cost = alpaca.fill_cost(o)

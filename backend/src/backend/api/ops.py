@@ -129,7 +129,7 @@ def get_reconciliation(_: OpsUser) -> ReconciliationOut:
     with DB.tx() as s:
         t = now()
         c = get_custodians(s)
-        services.sync(s, c, t)
+        services.sync(s, c, t, fresh=True)  # compare against what Alpaca says right now
         by_activity = {e.payload.get("activity_id"): e for e in s.events.values() if e.payload.get("activity_id")}
         out = []
         for account in s.accounts.values():

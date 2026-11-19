@@ -124,6 +124,18 @@ class Store:
             row.polled_at = at
         self.session.flush()
 
+    def alpaca_polled_at(self, account_id: str) -> dt.datetime | None:
+        row = self.session.get(SyncCursor, account_id)
+        return row.alpaca_polled_at if row else None
+
+    def set_alpaca_polled(self, account_id: str, at: dt.datetime) -> None:
+        row = self.session.get(SyncCursor, account_id)
+        if row is None:
+            self.session.add(SyncCursor(account_id, at, alpaca_polled_at=at))
+        else:
+            row.alpaca_polled_at = at
+        self.session.flush()
+
     def user_by_email(self, email: str) -> User | None:
         return self.session.scalar(select(User).where(User.email == email))
 

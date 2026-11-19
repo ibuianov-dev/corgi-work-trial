@@ -37,6 +37,16 @@ def test_customer_cannot_reset_or_play_the_custodian(client):
     assert client.get("/api/statements").status_code == 200  # nothing was wiped
 
 
+def test_reset_records_when_the_live_account_was_swept(client):
+    """Reconciliation ignores Alpaca activity from before this (the sandbox keeps it forever)."""
+    from backend.store import DB
+
+    login(client, "ops")
+    assert client.post("/api/dev/reset").status_code == 204
+    with DB.tx() as s:
+        assert all(a.live_since is not None for a in s.accounts.values())
+
+
 def test_cookie_is_httponly(client):
     r = client.post("/api/auth/login", json={"email": "customer@corgi.demo", "password": "demo1234"})
     assert "httponly" in r.headers["set-cookie"].lower()
@@ -98,6 +108,11 @@ def test_ops_sees_statements_without_marking_them_viewed(client):
     )  # ops looking ≠ customer seeing
 
     login(client, "customer")
-    client.get("/api/statements")
+    client.get("/api/statements")  # reading is read-only
+    assert client.get("/api/statements").json()[0]["versions"][1]["first_viewed_at"] is None
+    assert client.post("/api/statements/seen").status_code == 204  # the page reports it was shown
+    [_, v2] = client.get("/api/statements").json()[0]["versions"]
+    assert client.post("/api/statements/seen").status_code == 204
+    assert client.get("/api/statements").json()[0]["versions"][1]["first_viewed_at"] == v2["first_viewed_at"]
     login(client, "ops")
     assert client.get("/api/ops/statements").json()[0]["versions"][1]["first_viewed_at"] is not None

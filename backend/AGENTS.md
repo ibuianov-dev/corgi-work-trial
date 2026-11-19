@@ -235,6 +235,9 @@ R = (EMV − BMV − CF) / (BMV + Σ wᵢ · CFᵢ)
   need a held-open connection that a Vercel function can't keep. So **status is polled on
   read** (`services.sync` → `ingestion.poll_alpaca`). Only our pending transfers, open
   orders and pending ACH relationships are looked up, so a quiet account makes no calls.
+  Open orders come from one list call, not one call per order. Alpaca is asked at most once
+  per account every 5 s (`sync_cursors.alpaca_polled_at`), since a page refreshes several
+  queries at once; invest and reconciliation pass `fresh=True` and always ask.
   Polled status changes go through ingestion and dedupe like any other event. Don't build
   an Alpaca webhook receiver; SSE stays on the cut list. The sandbox simulates fills and
   transfers: orders fill in market hours only, ACH deposits take about 5 minutes.

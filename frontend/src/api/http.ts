@@ -70,6 +70,7 @@ export const api = {
   orders: () => get<Order[]>("/orders"),
   transactions: () => get<Transaction[]>("/transactions"),
   statements: () => get<Statement[]>("/statements"),
+  markStatementsSeen: () => post<null>("/statements/seen"),
   deposit: (amount: string, key: string) => postOnce<Transfer>("/deposits", { amount }, key),
   invest: (amount: string, key: string) => postOnce<Order[]>("/invest", { amount }, key),
   useSimulatedBank: () => post<BankLink>("/bank/simulated"),

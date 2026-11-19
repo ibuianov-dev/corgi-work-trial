@@ -109,18 +109,26 @@ def get_transactions(user: CustomerUser) -> list[TransactionOut]:
 
 @router.get("/statements", response_model=list[StatementOut])
 def get_statements(user: CustomerUser) -> list[StatementOut]:
-    """Opening statements marks every version the customer hasn't seen yet as viewed."""
+    """Read-only: the page reports what the customer saw with POST /api/statements/seen."""
+    with DB.tx() as s:
+        account = own_account(s, user)
+        return [
+            statement_out(s, period, returns.versions(s, account.id, period))
+            for period in reversed(returns.frozen_periods(s, account.id))
+        ]
+
+
+@router.post("/statements/seen", status_code=204)
+def mark_statements_seen(user: CustomerUser) -> None:
+    """The customer's statements page is showing every version: stamp the ones not seen before.
+    Only the first view is kept, so repeating this changes nothing."""
     with DB.tx() as s:
         t = now()
         account = own_account(s, user)
-        out = []
-        for period in reversed(returns.frozen_periods(s, account.id)):
-            vs = returns.versions(s, account.id, period)
-            for v in vs:
+        for period in returns.frozen_periods(s, account.id):
+            for v in returns.versions(s, account.id, period):
                 if v.first_viewed_at is None:
                     v.first_viewed_at = t
-            out.append(statement_out(s, period, vs))
-        return out
 
 
 IdempotencyHeader = Annotated[str | None, Header(alias="Idempotency-Key")]
@@ -163,7 +171,7 @@ def create_investment(body: AmountIn, user: CustomerUser, idempotency_key: Idemp
         def invest() -> list[OrderOut]:
             t = now()
             c = get_custodians(s)
-            services.sync(s, c, t)
+            services.sync(s, c, t, fresh=True)  # settle anything pending before checking cash
             return [OrderOut.model_validate(o) for o in services.invest(s, c, account, amount, t, key)]
 
         return run_once(

@@ -101,9 +101,12 @@ def reset() -> None:
     """Empty the live Alpaca account, then wipe every table and replay the demo story."""
     for p in sweep_live_account():
         log.warning("reset sweep: %s", p)
+    swept_at = now()  # after the sweep, so its own sell orders count as the earlier run's
     with DB.tx() as s:
         s.truncate_all()
         seed(s, get_settings())
+        for account in s.accounts.values():
+            account.live_since = swept_at
 
 
 def ensure_seeded() -> None:

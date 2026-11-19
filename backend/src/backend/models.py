@@ -93,6 +93,9 @@ class Account(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), unique=True)  # one account per customer
     broker_account_id: Mapped[str] = mapped_column(String(64), unique=True)
     status: Mapped[str] = mapped_column(String(16))
+    # Set by a demo reset. The reused Alpaca sandbox account keeps every past transfer and fill;
+    # reconciliation ignores the ones created before this, since the reset swept them out.
+    live_since: Mapped[dt.datetime | None] = mapped_column(TS, default=None)
     bank: Mapped[BankLink | None] = relationship(viewonly=True, lazy="joined", init=False, repr=False)
 
     def bank_label(self) -> str:
@@ -195,11 +198,13 @@ class ExternalEvent(Base):
 
 
 class SyncCursor(Base):
-    """Last time we polled the custodian for an account."""
+    """Last time we polled the custodians for an account: the simulated one (the cursor for its
+    activity feed) and Alpaca (to poll it at most once per interval, see services.sync)."""
 
     __tablename__ = "sync_cursors"
     account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
     polled_at: Mapped[dt.datetime] = mapped_column(TS)
+    alpaca_polled_at: Mapped[dt.datetime | None] = mapped_column(TS, default=None)
 
 
 # ---- ledger (append-only) --------------------------------------------------------------

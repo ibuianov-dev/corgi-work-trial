@@ -182,7 +182,7 @@ this calculated?" breakdown, and an accurate live/simulated table.
 | Asset prices for valuation | **Simulated**: fixed, documented price table |
 | Plaid: bank linking (Link) + real-time balance check before every deposit | **Live sandbox** |
 | Plaid → Alpaca processor token → ACH relationship | **Live sandbox**. Alpaca checks the bank owner's name: link the "Alex Rivera" sandbox user. Other users (e.g. `user_good`) are rejected, and the app falls back to Alpaca's test bank automatically |
-| Plaid: bank-connection webhooks (login required, access revoked, login repaired), signature-verified; fired in the sandbox with `/sandbox/item/reset_login` and `/sandbox/item/fire_webhook` | **Live sandbox** (built and tested against a fake Plaid; confirm on the deployed URL with ops → Integrations → Plaid webhooks) |
+| Plaid: bank-connection webhooks (login required, access revoked, login repaired), signature-verified; fired in the sandbox with `/sandbox/item/reset_login` and `/sandbox/item/fire_webhook` | **Live sandbox** (confirmed on the deployed URL Nov 19: a signed `ITEM: ERROR` webhook was received, verified and processed; see the evidence export) |
 
 Update this table whenever something moves between live and simulated.
 

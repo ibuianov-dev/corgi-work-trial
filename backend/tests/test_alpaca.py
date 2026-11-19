@@ -12,7 +12,7 @@ from backend import services
 from backend.config import Settings
 from backend.domain import ledger, orders
 from backend.errors import ApiError
-from backend.integrations.alpaca import AlpacaClient, sanitize
+from backend.integrations.alpaca import AlpacaClient, parse_ts, sanitize
 from backend.integrations.custodian import Custodians
 from tests.conftest import NOW, fund
 
@@ -85,6 +85,7 @@ def live(seeded):
         log=lambda *call: log.append(call), transport=httpx.MockTransport(fake.handler),
     )  # fmt: skip
     s.accounts["A-1"].bank.funding = "alpaca_test_bank"  # customer chose live funding
+    s.accounts["A-1"].live_since = None  # the fake dates everything Nov 18, before the fixture's wall-clock reset
     return s, Custodians(sim=c.sim, alpaca=client, live_account_id=ACCOUNT), fake, log
 
 
@@ -153,6 +154,27 @@ def test_reconciliation_matches_live_alpaca_records(live):
     assert items["cash"].difference == D("10.17")
 
 
+def test_reconciliation_ignores_alpaca_activity_from_before_a_reset(live):
+    s, c, fake, _ = live
+    account = s.accounts["A-1"]
+    # The reused sandbox account still lists a deposit and a buy from a run that a reset swept out.
+    fake.transfers["trf-old"] = {"id": "trf-old", "amount": "160", "status": "COMPLETE", "direction": "INCOMING",
+                                 "created_at": "2026-11-18T08:23Z", "updated_at": "2026-11-18T08:30Z"}  # fmt: skip
+    fake.orders["ord-old"] = {"id": "ord-old", "symbol": "VTI", "notional": "12", "status": "filled",
+                              "filled_qty": "0.04", "filled_avg_price": "300.00", "filled_at": "2026-11-18T08:31:00Z",
+                              "created_at": "2026-11-18T08:30:00Z"}  # fmt: skip
+    account.live_since = parse_ts("2026-11-18T09:00:00Z")
+    t = services.deposit(s, c, account, D("200.00"), NOW)  # this run: the fake stamps it 15:00
+    fake.complete(t.external_id)
+    services.sync(s, c, NOW + timedelta(minutes=1))
+    items = {i.key: i for i in services.reconcile(s, c, account, NOW + timedelta(minutes=1))}
+    assert items[t.external_id].status == "matched" and not {"trf-old", "ord-old"} & items.keys()
+
+    account.live_since = None  # without the cutoff, both look like activity missing from our ledger
+    items = {i.key: i for i in services.reconcile(s, c, account, NOW + timedelta(minutes=1))}
+    assert items["trf-old"].status == items["ord-old"].status == "missing_in_ledger"
+
+
 def test_integration_log_masks_personal_data(live):
     _, c, _, log = live
     c.alpaca.list_transfers(ACCOUNT)
@@ -195,3 +217,48 @@ def test_simulated_funding_keeps_new_money_off_alpaca(live):
     [o, *_] = services.invest(s, c, s.accounts["A-1"], D("10.00"), NOW)
     assert t.source == o.source == "simulated:alpaca" and not fake.transfers and not fake.orders
     assert s.accounts["A-1"].bank.source == "simulated:plaid"
+
+
+def test_alpaca_is_polled_at_most_once_per_interval(live):
+    s, c, fake, _ = live
+    t = services.deposit(s, c, s.accounts["A-1"], D("50.00"), NOW)
+    transfer_polls = lambda: sum(call == f"GET /v1/accounts/{ACCOUNT}/transfers" for call in fake.calls)  # noqa: E731
+
+    services.sync(s, c, NOW)
+    services.sync(s, c, NOW + timedelta(seconds=1))  # a page refreshing several queries at once
+    services.sync(s, c, NOW + timedelta(seconds=4))
+    assert transfer_polls() == 1
+
+    fake.complete(t.external_id)
+    services.sync(s, c, NOW + timedelta(seconds=4), fresh=True)  # invest and reconciliation don't wait
+    assert transfer_polls() == 2 and t.status == "settled"
+
+
+def test_open_orders_are_polled_with_one_call(live):
+    s, c, fake, _ = live
+    fake.cash = D("100.00")
+    placed = services.invest(s, c, s.accounts["A-1"], D("100.00"), NOW)
+    assert len(placed) == 3
+    before = len(fake.calls)
+    services.sync(s, c, NOW + timedelta(minutes=1))
+    order_calls = [call for call in fake.calls[before:] if "/orders" in call]
+    assert order_calls == [f"GET /v1/trading/accounts/{ACCOUNT}/orders"]
+
+
+def test_an_order_missing_from_the_list_is_fetched_alone(live):
+    s, c, fake, _ = live
+    fake.cash = D("100.00")
+    vti = next(o for o in services.invest(s, c, s.accounts["A-1"], D("100.00"), NOW) if o.symbol == "VTI")
+    fake.fill(vti.broker_order_id, "0.2", "300.00")
+    hidden = fake.orders.pop(vti.broker_order_id)  # older than the list's 500
+    real_handler = fake.handler
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith(f"/orders/{vti.broker_order_id}"):
+            fake.calls.append(f"{req.method} {req.url.path}")
+            return httpx.Response(200, json=hidden)
+        return real_handler(req)
+
+    c.alpaca._http._transport = httpx.MockTransport(handler)
+    services.sync(s, c, NOW + timedelta(minutes=1))
+    assert vti.status == "filled"

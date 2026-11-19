@@ -128,6 +128,15 @@ export function useResetDemo() {
 export const useCreateLinkToken = () => useMutation({ mutationFn: (update: boolean) => api.createLinkToken(update) })
 
 /** After Link update mode: the server re-reads the bank from Plaid. */
+/** The customer's statements page reports that it showed every version (the first view is kept). */
+export function useMarkStatementsSeen() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: api.markStatementsSeen,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["statements"] }),
+  })
+}
+
 export function useReconnected() {
   const qc = useQueryClient()
   return useMutation({ mutationFn: api.reconnected, onSuccess: () => qc.invalidateQueries() })

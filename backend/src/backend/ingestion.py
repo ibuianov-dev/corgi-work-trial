@@ -89,9 +89,16 @@ def poll_alpaca(s: Store, client: alpaca.AlpacaClient, account: Account, now: da
         for t in pending:
             if (data := theirs.get(t.external_id)) and (n := alpaca.transfer_event(data, account.id)):
                 created += ingest(s, n, now)[1]
-    for o in s.orders.values():
-        if o.account_id == account.id and o.status in OPEN_ORDER_STATUSES and o.source == alpaca.SOURCE:
+    open_orders = [
+        o for o in s.orders.values()
+        if o.account_id == account.id and o.status in OPEN_ORDER_STATUSES and o.source == alpaca.SOURCE
+    ]  # fmt: skip
+    if open_orders:
+        # One list call instead of one call per order; an order older than the list's 500 is fetched alone.
+        theirs = {o["id"]: o for o in client.list_orders(account.broker_account_id)}
+        for o in open_orders:
             assert o.broker_order_id is not None
-            if n := alpaca.order_event(client.get_order(account.broker_account_id, o.broker_order_id), account.id):
+            data = theirs.get(o.broker_order_id) or client.get_order(account.broker_account_id, o.broker_order_id)
+            if n := alpaca.order_event(data, account.id):
                 created += ingest(s, n, now)[1]
     return created
