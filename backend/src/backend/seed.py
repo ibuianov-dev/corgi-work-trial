@@ -74,7 +74,13 @@ def seed(s: Store, settings: Settings) -> None:
     s.accounts["A-1"] = Account("A-1", "U-1", settings.alpaca_account_id or "brk_demo_0001", "active")
     s.add(
         BankLink(
-            "BL-1", "A-1", "First Platypus Bank", "Plaid Checking", "0000", "simulated:plaid", at("2026-10-01T12:00:00")
+            "BL-1",
+            "A-1",
+            "First Platypus Bank",
+            "Simulated Checking",
+            "0000",
+            "simulated:plaid",
+            at("2026-10-01T12:00:00"),
         )
     )
     account = s.accounts["A-1"]

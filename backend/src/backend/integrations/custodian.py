@@ -19,8 +19,17 @@ class Custodians:
     alpaca: AlpacaClient | None = None
     live_account_id: str | None = None
 
-    def live(self, account: Account) -> AlpacaClient | None:
-        """The Alpaca client if this account is held live at Alpaca, else None (simulated)."""
+    def at_alpaca(self, account: Account) -> AlpacaClient | None:
+        """The Alpaca client if this account exists at Alpaca. Used for polling, reconciliation
+        and bank linking, whatever funding mode the customer picked."""
         if self.alpaca is not None and account.broker_account_id == self.live_account_id:
             return self.alpaca
         return None
+
+    def live(self, account: Account) -> AlpacaClient | None:
+        """Where NEW deposits and orders go: Alpaca only when the customer chose live funding
+        (a Plaid-linked bank); otherwise the simulated custodian."""
+        bank = account.bank
+        if bank is None or bank.funding == "simulated":
+            return None
+        return self.at_alpaca(account)

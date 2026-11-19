@@ -57,6 +57,8 @@ export interface Portfolio {
   pending_deposits: Transfer[]
   holdings: Holding[]
   bank: BankLink
+  funding_mode: "simulated" | "live" // where new deposits and orders go
+  live_available_cash: Money | null // cash Alpaca actually holds (live mode)
   latest_return: { period: string; label: string; value: Ratio; version: number; revised: boolean } | null
 }
 

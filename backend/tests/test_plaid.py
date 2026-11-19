@@ -188,3 +188,12 @@ def test_async_rejection_falls_back_to_the_test_bank_on_the_next_poll(banks):
         and alpaca_fake.relationships[-1]["nickname"] == "Demo Checking"
     )
     assert services.deposit(s, c, s.accounts["A-1"], D("10.00"), NOW, plaid).source == "alpaca"
+
+
+def test_linking_is_refused_when_the_alpaca_account_is_closed(banks):
+    s, c, plaid, alpaca_fake, _, _ = banks
+    alpaca_fake.account_status = "ACCOUNT_CLOSED"  # e.g. "Reset sandbox" in Alpaca's dashboard
+    with pytest.raises(ApiError) as e:
+        _link(s, c, plaid)
+    assert e.value.code == "custodian_account_inactive"
+    assert [r["status"] for r in alpaca_fake.relationships] == ["APPROVED"]  # nothing touched

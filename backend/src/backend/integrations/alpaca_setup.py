@@ -58,6 +58,9 @@ FICTIONAL_CUSTOMER = {
 }
 
 
+CLOSED = {"ACCOUNT_CLOSED", "REJECTED", "DISABLED", "INACTIVE"}
+
+
 def wait_for(fetch, done, what: str, timeout: float = 120) -> dict:
     deadline = time.monotonic() + timeout
     while True:
@@ -77,6 +80,10 @@ def main() -> None:
     client = AlpacaClient(st.alpaca_api_key, st.alpaca_api_secret, st.alpaca_base_url, log=record_integration_call)
 
     account_id = st.alpaca_account_id
+    if account_id and client.get_account(account_id).get("status") in CLOSED:
+        # "Populate sandbox" / "Reset sandbox" in Alpaca's dashboard closes existing accounts.
+        print(f"ALPACA_ACCOUNT_ID {account_id} is closed at Alpaca; opening a new account.")
+        account_id = ""
     if account_id:
         print(f"Using existing ALPACA_ACCOUNT_ID {account_id}")
     else:
@@ -104,7 +111,7 @@ def main() -> None:
     )
     print("Bank link approved.\n")
 
-    if not st.alpaca_account_id:
+    if account_id != st.alpaca_account_id:
         print("Add this to backend/.env and to the Vercel environment variables, then reset the demo data:\n")
         print(f"ALPACA_ACCOUNT_ID={account_id}")
 

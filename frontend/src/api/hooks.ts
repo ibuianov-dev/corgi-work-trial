@@ -95,3 +95,8 @@ export function useReportDividend() {
   const qc = useQueryClient()
   return useMutation({ mutationFn: api.reportDividend, onSuccess: () => qc.invalidateQueries() })
 }
+
+export function useSimulatedFunding() {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: api.useSimulatedBank, onSuccess: () => qc.invalidateQueries() })
+}

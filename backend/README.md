@@ -50,6 +50,18 @@ uv run ruff check src tests migrations && uv run ruff format src tests migration
 - **Seed:** `seed.py` replays the demo story through the real code paths (no hand-written
   ledger rows). Resets keep `integration_log`.
 
+## Funding modes (Cash page → "Fund from")
+
+- **Simulated bank** (default, and after every reset): new deposits and orders run on the
+  simulated custodian. Deposits settle in ~30 s; orders fill in ~3 s at the price table.
+- **Plaid bank · live**: requires linking a bank with Plaid. Deposits are balance-checked by Plaid
+  and pulled by Alpaca (~5 min in the sandbox); orders go to Alpaca and fill in market hours.
+  Live orders can only spend cash Alpaca actually holds (the simulated history's cash stays on
+  the simulated custodian), and the Invest page shows that amount.
+
+Switching modes never loses anything: transfers and orders already at Alpaca keep being polled,
+and reconciliation always covers both custodians.
+
 ## Linking a bank in the demo (Plaid sandbox)
 
 Use a sandbox user whose owner name matches the Alpaca account holder, **Alex Rivera**:

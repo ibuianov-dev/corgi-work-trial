@@ -28,8 +28,10 @@ router = APIRouter(prefix="/api", tags=["customer"])
 def get_portfolio(user: CustomerUser) -> PortfolioOut:
     with DB.tx() as s:
         t = now()
-        services.sync(s, get_custodians(s), t)
+        c = get_custodians(s)
+        services.sync(s, c, t)
         account = own_account(s, user)
+        live = c.live(account)
         today = business_date(t)
         v = value_account(s, account.id, today)
         contributions = ledger.contributions(s, account.id, today)
@@ -76,6 +78,8 @@ def get_portfolio(user: CustomerUser) -> PortfolioOut:
             pending_deposits=[TransferOut.model_validate(p) for p in pending],
             holdings=holdings,
             bank=BankLinkOut.model_validate(account.bank),  # declared fields only: tokens never leave
+            funding_mode="live" if live else "simulated",
+            live_available_cash=services.live_available_cash(s, live, account) if live else None,
             latest_return=latest,
         )
 

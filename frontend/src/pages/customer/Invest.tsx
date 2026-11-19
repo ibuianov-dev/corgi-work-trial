@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react"
+import { Link } from "react-router"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -29,11 +30,32 @@ export default function Invest() {
                 {p.holdings.map((h) => `${h.symbol} ${pct(h.target_weight, 0).slice(1)}`).join(" · ")}
               </p>
             </div>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-muted-foreground">Orders go to</span>
+              {p.funding_mode === "live" ? (
+                <>
+                  <SourceBadge source="alpaca" />
+                  <span className="text-muted-foreground">fills during market hours (9:30–4:00 ET)</span>
+                </>
+              ) : (
+                <>
+                  <SourceBadge source="simulated:alpaca" />
+                  <span className="text-muted-foreground">fills in a few seconds</span>
+                </>
+              )}
+              <Link to="/app/cash" className="text-muted-foreground underline underline-offset-2 hover:text-foreground">
+                change
+              </Link>
+            </div>
             <form onSubmit={submit} className="flex max-w-sm gap-2">
               <Input placeholder="0.00" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
               <Button type="submit" disabled={invest.isPending}>Invest</Button>
             </form>
-            <p className="text-sm text-muted-foreground">{money(p.available_cash)} available</p>
+            <p className="text-sm text-muted-foreground">
+              {p.funding_mode === "live" && p.live_available_cash !== null
+                ? `${money(p.live_available_cash)} available at Alpaca`
+                : `${money(p.available_cash)} available`}
+            </p>
             {invest.isError && <p className="text-sm text-destructive">{invest.error.message}</p>}
           </section>
         )}

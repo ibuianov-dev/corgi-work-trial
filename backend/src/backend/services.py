@@ -16,18 +16,21 @@ from backend.ingestion import poll_alpaca, poll_custodian
 from backend.integrations import alpaca
 from backend.integrations.custodian import Custodians
 from backend.integrations.plaid import PlaidClient
-from backend.models import Account, BankLink, Order, Transfer
+from backend.models import OPEN_ORDER_STATUSES, Account, BankLink, Order, Transfer
 from backend.money import ZERO, D
 from backend.store import Store
 
 log = logging.getLogger(__name__)
+
+# The seeded demo bank (institution, account name, mask, source).
+SIM_BANK = ("First Platypus Bank", "Simulated Checking", "0000", "simulated:plaid")
 
 
 def sync(s: Store, c: Custodians, now: datetime) -> None:
     """Poll the custodians for every account (the polling integration, run on read)."""
     for account in s.accounts.values():
         poll_custodian(s, c.sim, account, now)  # seeded history + simulated dividends
-        if client := c.live(account):
+        if client := c.at_alpaca(account):
             poll_alpaca(s, client, account, now)
             _refresh_bank_link(client, account)
 
@@ -99,7 +102,15 @@ def link_bank(
     institution = plaid.institution_name(access_token)
 
     method, relationship_id = "simulated", None
-    if client := c.live(account):
+    if client := c.at_alpaca(account):
+        status = client.get_account(account.broker_account_id).get("status")
+        if status != "ACTIVE":
+            raise ApiError(
+                409,
+                "custodian_account_inactive",
+                f"The demo's Alpaca account is {status}. Re-run alpaca_setup (the Alpaca dashboard's "
+                "'Populate/Reset sandbox' closes accounts).",
+            )
         method, relationship_id = _connect_funding(
             client, plaid, account.broker_account_id, access_token, plaid_account_id, funding_mode
         )
@@ -145,8 +156,42 @@ def _connect_funding(
         return "alpaca_test_bank", client.create_ach_relationship(aid, alpaca.TEST_BANK)["id"]
 
 
+def live_available_cash(s: Store, client: alpaca.AlpacaClient, account: Account) -> Decimal:
+    """Cash Alpaca actually holds for this account, minus our open live orders. Simulated history
+    cash lives on the simulated custodian, so live orders can only spend this."""
+    held = D(client.trading_account(account.broker_account_id)["cash"])
+    reserved = sum(
+        (o.notional for o in s.orders.values()
+         if o.account_id == account.id and o.source == alpaca.SOURCE and o.status in OPEN_ORDER_STATUSES),
+        ZERO,
+    )  # fmt: skip
+    return held - reserved
+
+
+def use_simulated_bank(s: Store, account: Account, now: datetime) -> BankLink:
+    """Switch funding back to the simulated bank: new deposits and orders run on the simulated
+    custodian. Anything already in flight at Alpaca keeps being polled and reconciled."""
+    bank = account.bank
+    if bank is None:
+        bank = BankLink(s.next_id("BL"), account.id, "", "", "", "", now)
+        s.add(bank)
+    bank.institution, bank.account_name, bank.mask, bank.source = SIM_BANK
+    bank.plaid_item_id = bank.plaid_account_id = bank.plaid_access_token = bank.broker_relationship_id = None
+    bank.funding, bank.created_at = "simulated", now
+    s.session.flush()
+    s.session.refresh(account)
+    return bank
+
+
 def invest(s: Store, c: Custodians, account: Account, amount: Decimal, now: datetime) -> list[Order]:
     client = c.live(account)
+    if client and amount > (live := live_available_cash(s, client, account)):
+        raise ApiError(
+            422,
+            "insufficient_live_cash",
+            f"Only ${max(live, ZERO):,.2f} is held at Alpaca (live). Deposit from your Plaid bank first, "
+            "or switch to the simulated bank to invest the simulated balance.",
+        )
     placed = orders.create_orders(s, account.id, amount, now, client.source if client else c.sim.source)
     for o in placed:
         if client:
@@ -179,7 +224,7 @@ def reconcile(s: Store, c: Custodians, account: Account, now: datetime) -> list[
         for a in c.sim.activities(account.broker_account_id, now)
     ]
 
-    if client := c.live(account):
+    if client := c.at_alpaca(account):
         aid = account.broker_account_id
         cash += D(client.trading_account(aid)["cash"])
         for p in client.positions(aid):

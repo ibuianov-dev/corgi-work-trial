@@ -11,6 +11,7 @@ import pytest
 from backend import services
 from backend.config import Settings
 from backend.domain import ledger, orders
+from backend.errors import ApiError
 from backend.integrations.alpaca import AlpacaClient, sanitize
 from backend.integrations.custodian import Custodians
 from tests.conftest import NOW
@@ -29,11 +30,14 @@ class FakeAlpaca:
         self.positions: dict[str, D] = {}
         self._ids = itertools.count(1)
         self.calls: list[str] = []
+        self.account_status = "ACTIVE"
 
     def handler(self, req: httpx.Request) -> httpx.Response:
         path, method = req.url.path, req.method
         self.calls.append(f"{method} {path}")
         body = json.loads(req.content) if req.content else {}
+        if path == f"/v1/accounts/{ACCOUNT}":
+            return httpx.Response(200, json={"id": ACCOUNT, "status": self.account_status})
         if path.endswith("/ach_relationships"):
             return httpx.Response(200, json=[{"id": "rel-1", "status": "APPROVED", "created_at": TS}])
         if path.endswith("/transfers") and method == "POST":
@@ -79,6 +83,7 @@ def live(seeded):
         "key", "secret", "https://broker-api.sandbox.alpaca.markets",
         log=lambda *call: log.append(call), transport=httpx.MockTransport(fake.handler),
     )  # fmt: skip
+    s.accounts["A-1"].bank.funding = "alpaca_test_bank"  # customer chose live funding
     return s, Custodians(sim=c.sim, alpaca=client, live_account_id=ACCOUNT), fake, log
 
 
@@ -109,6 +114,7 @@ def test_failed_transfer_is_marked_and_posts_nothing(live):
 
 def test_live_orders_fill_partial_cancel_and_reject(live):
     s, c, fake, _ = live
+    fake.cash = D("100.00")  # live orders can only spend what Alpaca holds
     placed = {o.symbol: o for o in services.invest(s, c, s.accounts["A-1"], D("100.00"), NOW)}
     assert all(o.source == "alpaca" and o.status == "accepted" for o in placed.values())
     assert orders.reserved_cash(s, "A-1") == D("100.00")
@@ -167,3 +173,23 @@ def test_production_alpaca_is_refused():
         AlpacaClient("k", "s", "https://broker-api.alpaca.markets")
     with pytest.raises(ValueError):
         Settings(_env_file=None, alpaca_base_url="https://broker-api.alpaca.markets")  # type: ignore[call-arg]
+
+
+def test_live_orders_can_only_spend_cash_held_at_alpaca(live):
+    s, c, fake, _ = live
+    fake.cash = D("50.00")
+    with pytest.raises(ApiError) as e:  # ledger shows $3,000 available, but that's simulated cash
+        services.invest(s, c, s.accounts["A-1"], D("60.00"), NOW)
+    assert e.value.code == "insufficient_live_cash"
+    services.invest(s, c, s.accounts["A-1"], D("50.00"), NOW)
+    with pytest.raises(ApiError):  # the open $50 is reserved against Alpaca's cash too
+        services.invest(s, c, s.accounts["A-1"], D("10.00"), NOW)
+
+
+def test_simulated_funding_keeps_new_money_off_alpaca(live):
+    s, c, fake, _ = live
+    services.use_simulated_bank(s, s.accounts["A-1"], NOW)
+    t = services.deposit(s, c, s.accounts["A-1"], D("40.00"), NOW)
+    [o, *_] = services.invest(s, c, s.accounts["A-1"], D("10.00"), NOW)
+    assert t.source == o.source == "simulated:alpaca" and not fake.transfers and not fake.orders
+    assert s.accounts["A-1"].bank.source == "simulated:plaid"

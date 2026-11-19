@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { useDeposit, usePortfolio } from "@/api/hooks"
+import { useDeposit, usePortfolio, useSimulatedFunding } from "@/api/hooks"
 import { LinkBankButton } from "@/components/LinkBankButton"
 import { Async, Figure, PageTitle, SkeletonFigure, SkeletonTable, SourceBadge } from "@/components/shared"
 import { date, money } from "@/lib/format"
@@ -9,6 +9,7 @@ import { date, money } from "@/lib/format"
 export default function Cash() {
   const q = usePortfolio()
   const deposit = useDeposit()
+  const switching = useSimulatedFunding()
   const [amount, setAmount] = useState("")
 
   const submit = (e: FormEvent) => {
@@ -28,7 +29,9 @@ export default function Cash() {
           </>
         }
       >
-      {(p) => (
+      {(p) => {
+        const live = p.funding_mode === "live"
+        return (
         <>
           <div>
             <Figure label="Available to invest" value={money(p.available_cash)} large />
@@ -49,21 +52,46 @@ export default function Cash() {
             </section>
           )}
 
-          <section className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2 font-medium">
-                Deposit from {p.bank.account_name} ••{p.bank.mask} <SourceBadge source={p.bank.source} />
-              </h2>
-              <LinkBankButton label={p.bank.source === "plaid" ? "Change bank" : "Link bank with Plaid"} />
+          <section className="space-y-3">
+            <div className="space-y-2">
+              <h2 className="font-medium">Fund from</h2>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant={live ? "outline" : "default"}
+                  disabled={switching.isPending}
+                  onClick={() => {
+                    deposit.reset()
+                    if (live) switching.mutate()
+                  }}
+                >
+                  Simulated bank
+                </Button>
+                <LinkBankButton
+                  label={live ? "Plaid bank · live (change)" : "Plaid bank · live"}
+                  variant={live ? "default" : "outline"}
+                  onStart={() => deposit.reset()}
+                />
+              </div>
+              {switching.isError && <p className="text-sm text-destructive">{switching.error.message}</p>}
             </div>
-            {p.bank.funding === "plaid_processor_pending" && (
-              <p className="text-xs text-muted-foreground">Waiting for the custodian to approve this bank, usually under a minute.</p>
-            )}
-            {p.bank.funding === "alpaca_test_bank" && p.bank.source === "plaid" && (
-              <p className="text-xs text-muted-foreground">
-                The custodian didn't accept this bank, so deposits use Alpaca's test bank (sandbox fallback).
+
+            <div className="space-y-1 text-sm">
+              <p className="flex flex-wrap items-center gap-2">
+                {live ? `${p.bank.institution} · ` : ""}
+                {p.bank.account_name} ••{p.bank.mask} <SourceBadge source={p.bank.source} />
               </p>
-            )}
+              <p className="text-xs text-muted-foreground">
+                {!live && "Deposits settle on the simulated custodian in about 30 seconds."}
+                {p.bank.funding === "plaid_processor" &&
+                  "Deposits are checked against your bank balance (Plaid) and pulled by Alpaca. Sandbox ACH takes about 5 minutes."}
+                {p.bank.funding === "plaid_processor_pending" &&
+                  "Waiting for Alpaca to approve this bank, usually under a minute."}
+                {p.bank.funding === "alpaca_test_bank" &&
+                  "Alpaca didn't accept this bank (the owner's name must match the account holder), so deposits use Alpaca's test bank."}
+              </p>
+            </div>
+
             <form onSubmit={submit} className="flex max-w-sm gap-2">
               <Input placeholder="0.00" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
               <Button type="submit" disabled={deposit.isPending}>Deposit</Button>
@@ -76,7 +104,8 @@ export default function Cash() {
             )}
           </section>
         </>
-      )}
+        )
+      }}
       </Async>
     </>
   )

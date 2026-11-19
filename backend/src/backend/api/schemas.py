@@ -107,6 +107,8 @@ class PortfolioOut(Schema):
     pending_deposits: list[TransferOut]
     holdings: list[HoldingOut]
     bank: BankLinkOut
+    funding_mode: Literal["simulated", "live"]  # where new deposits and orders go
+    live_available_cash: Dec | None = None  # cash Alpaca holds (live mode only)
     latest_return: LatestReturnOut | None
 
 

@@ -1,4 +1,4 @@
-"""Bank linking with Plaid (sandbox)."""
+"""Funding source: a Plaid-linked bank (live: Alpaca + Plaid sandboxes) or the simulated bank."""
 
 from fastapi import APIRouter
 
@@ -11,7 +11,7 @@ from backend.integrations.plaid import PlaidClient
 from backend.runtime import get_custodians, now, plaid_client
 from backend.store import DB
 
-router = APIRouter(prefix="/api/plaid", tags=["bank linking"])
+router = APIRouter(prefix="/api", tags=["bank linking"])
 
 
 def _plaid() -> PlaidClient:
@@ -21,14 +21,14 @@ def _plaid() -> PlaidClient:
     return client
 
 
-@router.post("/link-token", response_model=LinkTokenOut)
+@router.post("/plaid/link-token", response_model=LinkTokenOut)
 def create_link_token(user: CustomerUser) -> LinkTokenOut:
     """Short-lived token the browser uses to open Plaid Link."""
     data = _plaid().create_link_token(user.id)
     return LinkTokenOut(link_token=data["link_token"], expiration=data["expiration"])
 
 
-@router.post("/exchange", response_model=BankLinkOut)
+@router.post("/plaid/exchange", response_model=BankLinkOut)
 def exchange(body: PlaidExchangeIn, user: CustomerUser) -> BankLinkOut:
     """Link's public token → our linked bank (+ Alpaca ACH relationship when live).
     The access token stays on the server; the browser only ever sees the public token."""
@@ -46,3 +46,10 @@ def exchange(body: PlaidExchangeIn, user: CustomerUser) -> BankLinkOut:
             now=now(),
         )
         return BankLinkOut.model_validate(bank)
+
+
+@router.post("/bank/simulated", response_model=BankLinkOut)
+def use_simulated_bank(user: CustomerUser) -> BankLinkOut:
+    """Fund from the simulated bank: new deposits and orders run on the simulated custodian."""
+    with DB.tx() as s:
+        return BankLinkOut.model_validate(services.use_simulated_bank(s, own_account(s, user), now()))

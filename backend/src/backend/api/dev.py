@@ -21,7 +21,7 @@ from backend.store import DB
 
 def _live_shares_before(c: Custodians, account: Account, symbol: str, ex_date: date) -> Decimal:
     """Shares of `symbol` bought live at Alpaca before the ex-date (they're entitled too)."""
-    client = c.live(account)
+    client = c.at_alpaca(account)
     if client is None:
         return ZERO
     total = ZERO
