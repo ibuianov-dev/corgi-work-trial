@@ -88,6 +88,10 @@ class Account(Base):
     status: Mapped[str] = mapped_column(String(16))
     bank: Mapped[BankLink | None] = relationship(viewonly=True, lazy="joined", init=False, repr=False)
 
+    def bank_label(self) -> str:
+        """e.g. "Simulated Checking ••0000"; safe when no bank is linked."""
+        return f"{self.bank.account_name} ••{self.bank.mask}" if self.bank else "your bank"
+
 
 # ---- market data -----------------------------------------------------------------------
 

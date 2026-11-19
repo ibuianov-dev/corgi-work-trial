@@ -6,6 +6,7 @@
 
 import argparse
 import os
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -34,7 +35,7 @@ BACKEND = Path(__file__).resolve().parent.parent
 
 
 @pytest.fixture(scope="session", autouse=True)
-def database():
+def database() -> Iterator[None]:
     """Fresh schema built by the real migrations (so they're tested too)."""
     engine = create_engine(sqlalchemy_url(TEST_DB))
     with engine.begin() as conn:
@@ -49,7 +50,7 @@ def database():
 
 
 @pytest.fixture
-def seeded() -> tuple[Store, Custodians]:
+def seeded() -> Iterator[tuple[Store, Custodians]]:
     """A freshly seeded database and an open transaction on it (committed at the end)."""
     reset()
     with DB.tx() as s:
@@ -57,7 +58,7 @@ def seeded() -> tuple[Store, Custodians]:
 
 
 @pytest.fixture
-def client():
+def client() -> Iterator[TestClient]:
     reset()
     from backend.main import app
 
@@ -68,3 +69,14 @@ def client():
 def login(c: TestClient, role: str) -> None:
     r = c.post("/api/auth/login", json={"email": f"{role}@corgi.demo", "password": "demo1234"})
     assert r.status_code == 200, r.text
+
+
+def fund(s, c, amount: str = "3000.00") -> None:
+    """The seeded story ends fully invested ($0 cash). Add simulated cash and let it settle."""
+    from datetime import timedelta
+    from decimal import Decimal
+
+    from backend import services
+
+    services.deposit(s, c, s.accounts["A-1"], Decimal(amount), NOW - timedelta(hours=1))
+    services.sync(s, c, NOW)

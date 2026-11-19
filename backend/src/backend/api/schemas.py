@@ -1,5 +1,6 @@
 """Request/response bodies. Mirrors frontend/src/api/types.ts. Decimals go out as plain strings."""
 
+import datetime as dt
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -127,14 +128,17 @@ class OrderOut(Schema):
     source: str
 
 
+TransactionKind = Literal["deposit", "buy", "dividend_earned", "dividend_paid", "correction"]
+
+
 class TransactionOut(Schema):
     id: str
-    date: date
-    kind: Literal["deposit", "buy", "dividend_earned", "dividend_paid", "correction"]
+    date: dt.date
+    kind: TransactionKind
     description: str
     amount: Dec
     status: str
-    available_from: date | None = None
+    available_from: dt.date | None = None  # dt.date: the field above is named `date`
     journal_id: str | None
     source: str
 

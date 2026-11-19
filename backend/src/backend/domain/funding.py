@@ -71,7 +71,7 @@ def on_transfer_settled(s: Store, ev: ExternalEvent, now: datetime) -> None:
         origin_type="external_event",
         origin_id=ev.id,
         created_by="system",
-        memo=f"Deposit from {account.bank.account_name} ••{account.bank.mask}",
+        memo=f"Deposit from {account.bank_label()}",
         entries=[(ledger.CUSTOMER_CASH, ledger.USD, amount), (ledger.DEPOSITS, ledger.USD, -amount)],
         external_ref=ev.payload["activity_id"],
         meta={"transfer_id": t.id},

@@ -45,7 +45,7 @@ def test_full_scenario_over_http(client):
 
     login(client, "customer")
     [october] = client.get("/api/statements").json()
-    assert [v["return"] for v in october["versions"]] == ["0.02061947", "0.02147030"]
+    assert [v["return"] for v in october["versions"]] == ["0.02568209", "0.02681616"]
     assert october["versions"][1]["correction"]["reason"] == "Late BND dividend"
 
 
@@ -67,7 +67,7 @@ def test_ops_can_introduce_a_late_dividend_once(client):
 
     r = client.post("/api/dev/custodian/dividends", json={**report, "symbol": "VTI", "rate_per_share": "0.85"})
     assert r.status_code == 201 and r.json()["status"] == "pending_review"  # October is frozen → needs review
-    assert r.json()["payload"]["amount"] == "15.94"  # 18.75 sh × $0.85
+    assert r.json()["payload"]["amount"] == "21.21"  # 24.954212454 sh × $0.85
 
 
 def test_ops_sees_statements_without_marking_them_viewed(client):
@@ -76,9 +76,9 @@ def test_ops_sees_statements_without_marking_them_viewed(client):
     client.post(f"/api/ops/events/{pending['id']}/apply", json={"reason": "Late BND dividend"})
     [october] = client.get("/api/ops/statements").json()
     v1, v2 = october["versions"]
-    assert (v1["return"], v2["return"]) == ("0.02061947", "0.02147030")
+    assert (v1["return"], v2["return"]) == ("0.02568209", "0.02681616")
     assert (
-        v2["inputs"]["accrued_dividends"] == "7.63" and v2["first_viewed_at"] is None
+        v2["inputs"]["accrued_dividends"] == "10.17" and v2["first_viewed_at"] is None
     )  # ops looking ≠ customer seeing
 
     login(client, "customer")

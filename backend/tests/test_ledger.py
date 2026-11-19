@@ -66,7 +66,7 @@ def test_reversal_appends_a_negated_journal(seeded):
     j = _post(s, [(ledger.CUSTOMER_CASH, "USD", D("10.00")), (ledger.DEPOSITS, "USD", D("-10.00"))])
     r = ledger.reverse_journal(s, j.id, by="ops@corgi.demo", reason="test", now=NOW)
     assert r.reverses_journal_id == j.id and s.journals[j.id] is j
-    assert ledger.balance(s, "A-1", ledger.CUSTOMER_CASH) == D("3000.00")
+    assert ledger.balance(s, "A-1", ledger.CUSTOMER_CASH) == D("0.00")
     with pytest.raises(ApiError):
         ledger.reverse_journal(s, j.id, by="ops@corgi.demo", reason="again", now=NOW)
 
@@ -76,7 +76,7 @@ def test_seeded_balances_are_derivable_from_entries(seeded):
     assert all(ledger.is_zero_sum(j.entries) for j in s.journals.values())
     settled = sum(t.amount for t in s.transfers.values() if t.status == "settled")
     assert ledger.contributions(s, "A-1") == settled == D("12000.00")
-    assert ledger.balance(s, "A-1", ledger.CUSTOMER_CASH) == D("3000.00")
+    assert ledger.balance(s, "A-1", ledger.CUSTOMER_CASH) == D("0.00")  # fully invested
     # Every unit nets to zero across the whole ledger.
     totals: dict[str, D] = {}
     for (_, unit), amount in ledger.balances(s, "A-1").items():

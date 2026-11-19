@@ -14,7 +14,7 @@ from backend.domain import ledger, orders
 from backend.errors import ApiError
 from backend.integrations.alpaca import AlpacaClient, sanitize
 from backend.integrations.custodian import Custodians
-from tests.conftest import NOW
+from tests.conftest import NOW, fund
 
 ACCOUNT = "brk_demo_0001"  # the seeded account id; we pretend it's the live Alpaca account
 TS = "2026-11-18T15:00:00.123456789Z"
@@ -78,6 +78,7 @@ class FakeAlpaca:
 @pytest.fixture
 def live(seeded):
     s, c = seeded
+    fund(s, c)  # ledger cash for the order tests (the seeded story ends at $0)
     fake, log = FakeAlpaca(), []
     client = AlpacaClient(
         "key", "secret", "https://broker-api.sandbox.alpaca.markets",
@@ -94,12 +95,12 @@ def test_live_deposit_settles_only_when_alpaca_completes_it(live):
     assert t.source == "alpaca" and t.status == "pending" and t.external_id in fake.transfers
 
     services.sync(s, c, NOW)  # still QUEUED at Alpaca
-    assert t.status == "pending" and ledger.contributions(s, "A-1") == D("12000.00")
+    assert t.status == "pending" and ledger.contributions(s, "A-1") == D("15000.00")
 
     fake.complete(t.external_id)
     services.sync(s, c, NOW + timedelta(minutes=1))
     services.sync(s, c, NOW + timedelta(minutes=2))  # polling the same state again changes nothing
-    assert t.status == "settled" and ledger.contributions(s, "A-1") == D("12250.00")
+    assert t.status == "settled" and ledger.contributions(s, "A-1") == D("15250.00")
     [j] = [j for j in s.journals.values() if j.external_ref == t.external_id]
     assert j.kind == "deposit_settled" and s.events[j.origin_id].source == "alpaca"
 
@@ -109,7 +110,7 @@ def test_failed_transfer_is_marked_and_posts_nothing(live):
     t = services.deposit(s, c, s.accounts["A-1"], D("75.00"), NOW)
     fake.transfers[t.external_id]["status"] = "RETURNED"
     services.sync(s, c, NOW + timedelta(minutes=1))
-    assert t.status == "failed" and ledger.contributions(s, "A-1") == D("12000.00")
+    assert t.status == "failed" and ledger.contributions(s, "A-1") == D("15000.00")
 
 
 def test_live_orders_fill_partial_cancel_and_reject(live):
@@ -126,8 +127,8 @@ def test_live_orders_fill_partial_cancel_and_reject(live):
 
     vti, bnd, vxus = placed["VTI"], placed["BND"], placed["VXUS"]
     assert (vti.status, bnd.status, vxus.status) == ("filled", "canceled", "rejected")
-    assert ledger.holdings(s, "A-1")["VTI"] == D("18.750000000") + D("0.199966668")
-    assert ledger.holdings(s, "A-1")["BND"] == D("37.241379310") + D("0.1")
+    assert ledger.holdings(s, "A-1")["VTI"] == D("24.954212454") + D("0.199966668")
+    assert ledger.holdings(s, "A-1")["BND"] == D("49.609763020") + D("0.1")
     assert vxus.journal_id is None
     assert orders.reserved_cash(s, "A-1") == 0  # every reservation released
     assert ledger.balance(s, "A-1", ledger.CUSTOMER_CASH) == D("3000.00") - D("60.00") - D("7.35")
@@ -143,12 +144,13 @@ def test_reconciliation_matches_live_alpaca_records(live):
     fake.fill(vti.broker_order_id, "0.02", "300.00")  # $6.00; the other two legs stay open
     services.sync(s, c, NOW + timedelta(minutes=1))
 
+    assert vti.broker_order_id is not None
     items = {i.key: i for i in services.reconcile(s, c, account, NOW + timedelta(minutes=1))}
     assert items[t.external_id].status == "matched" and "Alpaca" in items[t.external_id].label
     assert items[vti.broker_order_id].status == "matched"
     assert items["VTI"].status == "matched"
     # Only the seeded late dividend (simulated, not yet applied) is unexplained.
-    assert items["cash"].difference == D("7.63")
+    assert items["cash"].difference == D("10.17")
 
 
 def test_integration_log_masks_personal_data(live):
@@ -172,7 +174,7 @@ def test_production_alpaca_is_refused():
     with pytest.raises(ValueError):
         AlpacaClient("k", "s", "https://broker-api.alpaca.markets")
     with pytest.raises(ValueError):
-        Settings(_env_file=None, alpaca_base_url="https://broker-api.alpaca.markets")  # type: ignore[call-arg]
+        Settings(alpaca_base_url="https://broker-api.alpaca.markets")
 
 
 def test_live_orders_can_only_spend_cash_held_at_alpaca(live):

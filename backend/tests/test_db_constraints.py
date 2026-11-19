@@ -54,20 +54,20 @@ def test_failed_request_rolls_back_everything(seeded):
 
     with pytest.raises(ApiError), DB.tx() as tx:
         ev = tx.events[report_id]
-        ev.payload = {**ev.payload, "amount": "9.99"}  # custodian says 9.99; ledger expects 7.63
+        ev.payload = {**ev.payload, "amount": "9.99"}  # custodian says 9.99; ledger expects 10.17
         dividends.apply_reported_dividend(tx, report_id, actor="ops@corgi.demo", reason="test", now=NOW)
 
     with DB.tx() as check:
         assert check.session.scalar(select(func.count()).select_from(Correction)) == 0
         assert check.events[report_id].status == "pending_review"
-        assert check.events[report_id].payload["amount"] == "7.63"
+        assert check.events[report_id].payload["amount"] == "10.17"
         assert check.session.get(ExternalEvent, report_id) is not None
 
 
 def test_numeric_round_trip_is_exact(seeded):
     s, _ = seeded
-    j = s.journals["J-1003"]  # BND buy: 37.241379310 shares
+    j = s.journals["J-1003"]  # Oct 6 BND buy: 41.379310345 shares
     shares = next(e.amount for e in j.entries if e.unit == "BND" and e.amount > 0)
-    assert shares == D("37.241379310")
-    assert s.statements["ST-A-1-2026-10-v1"].return_ratio == D("0.02061947")
+    assert shares == D("41.379310345")
+    assert s.statements["ST-A-1-2026-10-v1"].return_ratio == D("0.02568209")
     assert date.fromisoformat(s.statements["ST-A-1-2026-10-v1"].inputs["emv_date"]) == date(2026, 10, 31)

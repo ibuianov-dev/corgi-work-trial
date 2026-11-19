@@ -9,7 +9,7 @@ from backend.domain import dividends, ledger, orders, returns
 from backend.errors import ApiError
 from backend.ingestion import ingest
 from backend.integrations.fake_broker import to_event
-from tests.conftest import NOW
+from tests.conftest import NOW, fund
 
 # ---- ingestion -----------------------------------------------------------------------
 
@@ -45,6 +45,7 @@ def test_allocation_minimum():
 
 def test_invest_reserves_cash_then_fill_releases_it(seeded):
     s, c = seeded
+    fund(s, c)
     account = s.accounts["A-1"]
     placed = services.invest(s, c, account, D("1000.00"), NOW)
     assert orders.reserved_cash(s, "A-1") == D("1000.00")
@@ -80,13 +81,13 @@ def test_late_dividend_creates_v2_and_preserves_v1(seeded):
 
     v1_after, v2 = returns.versions(s, "A-1", "2026-10")
     assert (v1_after.return_ratio, v1_after.inputs, v1_after.computed_at, v1_after.first_viewed_at) == v1_before
-    assert v2.return_ratio == D("0.02147030") and v2.supersedes_id == v1.id and v2.correction_id == c.id
-    assert v2.inputs["accrued_dividends"] == "7.63"
+    assert v2.return_ratio == D("0.02681616") and v2.supersedes_id == v1.id and v2.correction_id == c.id
+    assert v2.inputs["accrued_dividends"] == "10.17"
     assert c.created_by == "ops@corgi.demo" and report.status == "processed"
     ex, paid = (s.journals[j] for j in c.journal_ids)
     assert (ex.effective_date.isoformat(), paid.effective_date.isoformat()) == ("2026-10-30", "2026-11-05")
     assert ex.origin_id == paid.origin_id == c.id and ex.reason == "Late BND dividend"
-    assert ledger.balance(s, "A-1", ledger.CUSTOMER_CASH) == D("3007.63")
+    assert ledger.balance(s, "A-1", ledger.CUSTOMER_CASH) == D("10.17")
 
     with pytest.raises(ApiError):
         dividends.apply_reported_dividend(s, report.id, actor="ops@corgi.demo", reason="again", now=NOW)
@@ -99,14 +100,14 @@ def test_late_dividend_re_versions_later_months_too(seeded):
     c = dividends.apply_reported_dividend(s, report.id, actor="ops@corgi.demo", reason="Late", now=NOW)
     assert [ch["period"] for ch in c.statement_changes] == ["2026-10", "2026-11"]
     nov = returns.versions(s, "A-1", "2026-11")
-    assert D(nov[-1].inputs["bmv"]) == D(nov[0].inputs["bmv"]) + D("7.63")
+    assert D(nov[-1].inputs["bmv"]) == D(nov[0].inputs["bmv"]) + D("10.17")
 
 
 def test_reconciliation_flags_then_clears_the_dividend(seeded):
     s, c = seeded
     account = s.accounts["A-1"]
     cash = next(i for i in services.reconcile(s, c, account, NOW) if i.key == "cash")
-    assert cash.status == "amount_mismatch" and cash.difference == D("7.63") and "div_" in (cash.note or "")
+    assert cash.status == "amount_mismatch" and cash.difference == D("10.17") and "div_" in (cash.note or "")
 
     report = next(e for e in s.events.values() if e.type == "dividend.reported")
     dividends.apply_reported_dividend(s, report.id, actor="ops@corgi.demo", reason="Late", now=NOW)
@@ -135,6 +136,8 @@ def test_concurrent_polls_post_each_fill_exactly_once():
 
     reset()
     with DB.tx() as s:
+        fund(s, get_custodians(s))
+    with DB.tx() as s:
         placed = [o.id for o in services.invest(s, get_custodians(s), s.accounts["A-1"], D("100.00"), NOW)]
 
     barrier, errors = threading.Barrier(4), []
@@ -162,6 +165,7 @@ def test_concurrent_polls_post_each_fill_exactly_once():
 
 def test_a_second_fill_report_for_the_same_order_is_not_posted(seeded):
     s, c = seeded
+    fund(s, c)
     [o, *_] = services.invest(s, c, s.accounts["A-1"], D("100.00"), NOW)
     services.sync(s, c, NOW + timedelta(seconds=10))
     first = s.events[next(e.id for e in s.events.values() if e.payload.get("order_id") == o.broker_order_id)]

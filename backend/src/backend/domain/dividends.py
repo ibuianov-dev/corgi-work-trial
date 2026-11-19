@@ -6,6 +6,7 @@ that re-versions the affected statements.
 """
 
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 
 from backend.domain import ledger, returns
 from backend.domain.valuation import DIVIDEND_EX, DIVIDEND_PAID
@@ -66,31 +67,36 @@ def post_dividend(
         "shares": str(shares),
         "rate": str(rate),
     }
-    common = dict(
-        account_id=ev.account_id,
-        posted_at=now,
-        origin_type=origin_type,
-        origin_id=origin_id,
-        created_by=created_by,
-        reason=reason,
-        meta=meta,
+
+    def post(kind: str, effective: date, memo: str, entries: list[tuple[str, str, Decimal]], ref: str | None = None):
+        return ledger.post_journal(
+            s,
+            account_id=ev.account_id,
+            kind=kind,
+            effective_date=effective,
+            posted_at=now,
+            origin_type=origin_type,
+            origin_id=origin_id,
+            created_by=created_by,
+            memo=memo,
+            entries=entries,
+            reason=reason,
+            external_ref=ref,
+            meta=meta,
+        )
+
+    earned = post(
+        DIVIDEND_EX,
+        ex,
+        f"Dividend earned · {symbol} {shares} sh × ${rate}",
+        [(ledger.CUSTODIAN_CLEARING, ledger.USD, amount), (ledger.DIVIDEND_INCOME, ledger.USD, -amount)],
     )
-    earned = ledger.post_journal(
-        s,
-        kind=DIVIDEND_EX,
-        effective_date=ex,
-        memo=f"Dividend earned · {symbol} {shares} sh × ${rate}",
-        entries=[(ledger.CUSTODIAN_CLEARING, ledger.USD, amount), (ledger.DIVIDEND_INCOME, ledger.USD, -amount)],
-        **common,  # type: ignore[arg-type]
-    )
-    paid = ledger.post_journal(
-        s,
-        kind=DIVIDEND_PAID,
-        effective_date=pay,
-        memo=f"Dividend paid · {symbol}",
-        entries=[(ledger.CUSTOMER_CASH, ledger.USD, amount), (ledger.CUSTODIAN_CLEARING, ledger.USD, -amount)],
-        external_ref=p.get("activity_id"),
-        **common,  # type: ignore[arg-type]
+    paid = post(
+        DIVIDEND_PAID,
+        pay,
+        f"Dividend paid · {symbol}",
+        [(ledger.CUSTOMER_CASH, ledger.USD, amount), (ledger.CUSTODIAN_CLEARING, ledger.USD, -amount)],
+        ref=p.get("activity_id"),
     )
     return [earned, paid]
 

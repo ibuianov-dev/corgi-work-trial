@@ -111,7 +111,7 @@ def link_bank(
     exchanged = plaid.exchange_public_token(public_token)
     access_token = exchanged["access_token"]
     details = plaid.account(access_token, plaid_account_id)
-    plaid_account_id = details["account_id"]
+    chosen_account_id: str = details["account_id"]  # Link's choice, or the default checking account
     institution = plaid.institution_name(access_token)
 
     method, relationship_id = "simulated", None
@@ -125,7 +125,7 @@ def link_bank(
                 "'Populate/Reset sandbox' closes accounts).",
             )
         method, relationship_id = _connect_funding(
-            client, plaid, account.broker_account_id, access_token, plaid_account_id, funding_mode
+            client, plaid, account.broker_account_id, access_token, chosen_account_id, funding_mode
         )
 
     bank = account.bank
@@ -140,7 +140,7 @@ def link_bank(
     bank.source, bank.created_at = plaid.source, now
     bank.plaid_item_id, bank.plaid_account_id, bank.plaid_access_token = (
         exchanged["item_id"],
-        plaid_account_id,
+        chosen_account_id,
         access_token,
     )
     bank.broker_relationship_id, bank.funding = relationship_id, method

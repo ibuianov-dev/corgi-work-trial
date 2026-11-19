@@ -1,6 +1,13 @@
 """Domain records → response schemas, for views that need more than one record."""
 
-from backend.api.schemas import CorrectionRefOut, StatementOut, StatementVersionOut, TransactionOut
+from backend.api.schemas import (
+    CorrectionRefOut,
+    StatementInputsOut,
+    StatementOut,
+    StatementVersionOut,
+    TransactionKind,
+    TransactionOut,
+)
 from backend.clock import business_date
 from backend.domain import funding, ledger, orders, returns
 from backend.domain.valuation import DIVIDEND_EX, DIVIDEND_PAID
@@ -8,7 +15,7 @@ from backend.models import Account, Journal, StatementVersion
 from backend.money import ZERO
 from backend.store import Store
 
-_KIND = {
+_KIND: dict[str, tuple[TransactionKind, str]] = {
     funding.DEPOSIT_SETTLED: ("deposit", "settled"),
     orders.BUY_FILL: ("buy", "filled"),
     DIVIDEND_EX: ("dividend_earned", "earned"),
@@ -52,7 +59,7 @@ def transactions_out(s: Store, account: Account) -> list[TransactionOut]:
                     id=t.id,
                     date=business_date(t.initiated_at),
                     kind="deposit",
-                    description=f"Deposit from {account.bank.account_name} ••{account.bank.mask}",
+                    description=f"Deposit from {account.bank_label()}",
                     amount=t.amount,
                     status=t.status,
                     available_from=t.available_from if t.status == "pending" else None,
@@ -78,7 +85,7 @@ def _version_out(s: Store, v: StatementVersion) -> StatementVersionOut:
         first_viewed_at=v.first_viewed_at,
         supersedes_id=v.supersedes_id,
         correction=correction,
-        inputs=v.inputs,  # type: ignore[arg-type]
+        inputs=StatementInputsOut.model_validate(v.inputs),
     )
 
 
