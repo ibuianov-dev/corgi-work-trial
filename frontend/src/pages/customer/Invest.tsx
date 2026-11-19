@@ -41,7 +41,7 @@ export default function Invest() {
 
       <section className="space-y-2">
         <h2 className="flex items-center gap-2 font-medium">
-          Orders <SourceBadge source="alpaca" />
+          Orders
         </h2>
         <Async q={orders} empty={(d) => d.length === 0}>
           {(list) => (
@@ -53,6 +53,7 @@ export default function Invest() {
                   <TableHead className="text-right">Amount</TableHead>
                   <TableHead className="text-right">Filled</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead>Source</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody className="tabular-nums">
@@ -65,6 +66,7 @@ export default function Invest() {
                       {o.filled_qty ? `${o.filled_qty} @ ${money(o.filled_avg_price!)}` : "—"}
                     </TableCell>
                     <TableCell><StatusBadge status={o.status} /></TableCell>
+                    <TableCell><SourceBadge source={o.source} /></TableCell>
                   </TableRow>
                 ))}
               </TableBody>

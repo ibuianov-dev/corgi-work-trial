@@ -47,3 +47,41 @@ def test_full_scenario_over_http(client):
     [october] = client.get("/api/statements").json()
     assert [v["return"] for v in october["versions"]] == ["0.02061947", "0.02147030"]
     assert october["versions"][1]["correction"]["reason"] == "Late BND dividend"
+
+
+def test_ops_can_introduce_a_late_dividend_once(client):
+    login(client, "ops")
+    report = {"symbol": "BND", "ex_date": "2026-10-30", "pay_date": "2026-11-05", "rate_per_share": "0.205"}
+    r = client.post("/api/dev/custodian/dividends", json=report)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "already_reported"  # seeded report exists
+
+    bad = [
+        ({**report, "symbol": "AAPL"}, "unknown_symbol"),
+        ({**report, "ex_date": "2026-09-01", "pay_date": "2026-09-05"}, "not_entitled"),  # before any shares
+        ({**report, "rate_per_share": "-1"}, "invalid_rate"),
+        ({**report, "ex_date": "2099-01-01", "pay_date": "2099-01-02"}, "future_ex_date"),
+    ]
+    for body, code in bad:
+        r = client.post("/api/dev/custodian/dividends", json=body)
+        assert r.status_code == 422 and r.json()["error"]["code"] == code, body
+
+    r = client.post("/api/dev/custodian/dividends", json={**report, "symbol": "VTI", "rate_per_share": "0.85"})
+    assert r.status_code == 201 and r.json()["status"] == "pending_review"  # October is frozen → needs review
+    assert r.json()["payload"]["amount"] == "15.94"  # 18.75 sh × $0.85
+
+
+def test_ops_sees_statements_without_marking_them_viewed(client):
+    login(client, "ops")
+    pending = next(e for e in client.get("/api/ops/events").json() if e["status"] == "pending_review")
+    client.post(f"/api/ops/events/{pending['id']}/apply", json={"reason": "Late BND dividend"})
+    [october] = client.get("/api/ops/statements").json()
+    v1, v2 = october["versions"]
+    assert (v1["return"], v2["return"]) == ("0.02061947", "0.02147030")
+    assert (
+        v2["inputs"]["accrued_dividends"] == "7.63" and v2["first_viewed_at"] is None
+    )  # ops looking ≠ customer seeing
+
+    login(client, "customer")
+    client.get("/api/statements")
+    login(client, "ops")
+    assert client.get("/api/ops/statements").json()[0]["versions"][1]["first_viewed_at"] is not None

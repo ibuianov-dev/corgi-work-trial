@@ -1,7 +1,7 @@
 """Simulation controls. Only mounted when ENABLE_DEV_ROUTES is true."""
 
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter
 
@@ -9,6 +9,7 @@ from backend import services
 from backend.api.schemas import DividendReportIn, EventOut
 from backend.auth import AnyUser, OpsUser
 from backend.clock import business_date
+from backend.domain.orders import MODEL_PORTFOLIO
 from backend.errors import ApiError
 from backend.integrations import alpaca
 from backend.integrations.custodian import Custodians
@@ -43,22 +44,44 @@ def reset_demo(_: AnyUser) -> None:
 @router.post("/custodian/dividends", response_model=EventOut, status_code=201)
 def report_dividend(body: DividendReportIn, _: OpsUser) -> EventOut:
     """Make the simulated custodian report a dividend (e.g. a late one for a closed month)."""
+    symbol = body.symbol.upper()
+    if symbol not in {sym for sym, _ in MODEL_PORTFOLIO}:
+        raise ApiError(422, "unknown_symbol", f"{symbol} isn't in the model portfolio.")
     if body.pay_date < body.ex_date:
         raise ApiError(422, "invalid_dates", "Pay date must be on or after the ex-date.")
+    try:
+        rate = D(body.rate_per_share)
+    except InvalidOperation:
+        raise ApiError(422, "invalid_rate", "Enter the dividend per share, e.g. 0.205.") from None
+    if not rate.is_finite() or rate <= 0:
+        raise ApiError(422, "invalid_rate", "Dividend per share must be positive.")
     with DB.tx() as s:
         t = now()
+        if body.ex_date > business_date(t):
+            raise ApiError(422, "future_ex_date", "The ex-date can't be in the future.")
         c = get_custodians(s)
-        symbol = body.symbol.upper()
         account = next(iter(s.accounts.values()))
-        c.sim.report_dividend(  # the Alpaca sandbox can't produce dividends: always simulated
+        # A custodian reports a given dividend once; reporting it again here would double-count it.
+        if any(
+            e.type == "dividend.reported"
+            and e.payload.get("symbol") == symbol
+            and e.payload.get("ex_date") == str(body.ex_date)
+            for e in s.events.values()
+        ):
+            raise ApiError(
+                409, "already_reported", f"A {symbol} dividend with ex-date {body.ex_date} was already reported."
+            )
+        act = c.sim.report_dividend(  # the Alpaca sandbox can't produce dividends: always simulated
             account.broker_account_id,
             symbol,
             body.ex_date,
             body.pay_date,
-            D(body.rate_per_share),
+            rate,
             t,
             extra_shares=_live_shares_before(c, account, symbol, body.ex_date),
         )
+        if act.net_amount <= 0:
+            raise ApiError(422, "not_entitled", f"No {symbol} shares were held before {body.ex_date}.")
         services.sync(s, c, t)
         latest = max(s.events.values(), key=lambda e: (e.received_at, e.id))
         return EventOut.model_validate(latest)

@@ -88,3 +88,10 @@ export function useLinkBank() {
     onSuccess: () => qc.invalidateQueries(),
   })
 }
+
+export const useOpsStatements = () => useQuery({ queryKey: ["ops-statements"], queryFn: api.opsStatements })
+
+export function useReportDividend() {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: api.reportDividend, onSuccess: () => qc.invalidateQueries() })
+}

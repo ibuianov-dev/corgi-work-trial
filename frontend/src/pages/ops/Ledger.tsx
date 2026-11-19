@@ -1,7 +1,7 @@
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useLedger } from "@/api/hooks"
-import { Async, PageTitle } from "@/components/shared"
+import { Async, PageTitle, Ref } from "@/components/shared"
 import { date, dateTime } from "@/lib/format"
 
 export default function LedgerPage() {
@@ -47,9 +47,14 @@ export default function LedgerPage() {
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {j.origin_type} {j.origin_id} · {j.created_by}
+                    {j.origin_type} <Ref id={j.origin_id} /> · {j.created_by}
                     {j.reason && ` · ${j.reason}`}
-                    {j.reverses_journal_id && ` · reverses ${j.reverses_journal_id}`}
+                    {j.reverses_journal_id && (
+                      <>
+                        {" · reverses "}
+                        <Ref id={j.reverses_journal_id} />
+                      </>
+                    )}
                   </p>
                   <Table className="mt-2">
                     <TableBody className="tabular-nums">

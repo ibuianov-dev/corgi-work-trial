@@ -27,6 +27,10 @@ export default function Login() {
         <CardHeader>
           <CardTitle>Corgi Invest</CardTitle>
           <CardDescription>Sign in as a customer or operations reviewer. Demo credentials are in the README.</CardDescription>
+          <p className="text-xs text-muted-foreground">
+            Sandbox demo: deposits, orders and bank linking run live on Alpaca and Plaid sandboxes; the October history,
+            dividends and prices are simulated and labelled.
+          </p>
         </CardHeader>
         <CardContent>
           <form onSubmit={submit} className="space-y-3">

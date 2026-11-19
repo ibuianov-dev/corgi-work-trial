@@ -2,6 +2,7 @@ from fastapi import APIRouter, Query
 from sqlalchemy import select
 
 from backend import services
+from backend.api.presenters import statement_out
 from backend.api.schemas import (
     CorrectionOut,
     EntryOut,
@@ -12,9 +13,10 @@ from backend.api.schemas import (
     ReasonIn,
     ReconciliationOut,
     ReconItemOut,
+    StatementOut,
 )
 from backend.auth import OpsUser
-from backend.domain import ledger
+from backend.domain import ledger, returns
 from backend.domain.dividends import apply_reported_dividend
 from backend.models import IntegrationLog
 from backend.runtime import get_custodians, now
@@ -91,3 +93,15 @@ def get_integration_log(_: OpsUser, limit: int = Query(200, ge=1, le=1000)) -> l
     with DB.tx() as s:
         rows = s.session.scalars(select(IntegrationLog).order_by(IntegrationLog.id.desc()).limit(limit))
         return [IntegrationLogOut.model_validate(r) for r in rows]
+
+
+@router.get("/statements", response_model=list[StatementOut])
+def list_statements(_: OpsUser) -> list[StatementOut]:
+    """Same statements the customer sees (original + latest version, with full inputs), so ops can
+    explain a revised return. Viewing as ops doesn't mark anything as seen by the customer."""
+    with DB.tx() as s:
+        out = []
+        for account in s.accounts.values():
+            for period in reversed(returns.frozen_periods(s, account.id)):
+                out.append(statement_out(s, period, returns.versions(s, account.id, period)))
+        return out

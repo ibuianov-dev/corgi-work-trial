@@ -68,3 +68,6 @@ Next step is Plaid integration
 
 ## Nov 18, 8:10 PM: Plaid
 Integrated the Plaid sandbox so now the customer links a bank through Plaid Link every deposit checks the bank's real balance first and the linked account becomes the funding source at Alpaca through a processor token. The interesting part was that Alpaca rejected the bank about 20 seconds after accepting it because it checks that the bank owner's name matches the account holder and Plaid's default test user isn't Alex Rivera. So the demo uses a custom Plaid sandbox user named Alex Rivera with $25,000 in checking which Alpaca approves in about half a minute. If someone links a different bank anyway, the app waits for Alpaca's decision and falls back to Alpaca's test bank on its own instead of leaving deposits stuck. With Alpaca and Plaid both live, the sandbox integrations requirement is covered.
+
+## Nov 19, 8:48 PM: Frontend update and live tests
+Updated the frontend to make it obvious what actions are simulated and for which third party APIs are used and how to switch between these two options in the app. Also did some testing on Plaid and Alpaca in real app. Suspect a couple of things to fix with them.

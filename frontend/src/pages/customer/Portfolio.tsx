@@ -65,7 +65,7 @@ export default function Portfolio() {
               </TableBody>
             </Table>
             <p className="flex items-center gap-2 text-xs text-muted-foreground">
-              Prices as of {date(p.as_of)} <SourceBadge source="simulated" />
+              Prices as of {date(p.as_of)} <SourceBadge source="simulated:price_table" />
             </p>
           </section>
         </>

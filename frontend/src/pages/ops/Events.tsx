@@ -4,6 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useApplyDividend, useEvents } from "@/api/hooks"
+import { ReportDividendCard } from "@/pages/ops/ReportDividendCard"
 import type { ExternalEvent } from "@/api/types"
 import { Async, PageTitle, Refs, SourceBadge, StatusBadge } from "@/components/shared"
 import { dateTime } from "@/lib/format"
@@ -13,10 +14,13 @@ export default function Events() {
   return (
     <>
       <PageTitle>Events</PageTitle>
+      <ReportDividendCard />
       <Async q={q} empty={(d) => d.length === 0}>
         {(list) => (
           <>
-            {list.filter((e) => e.status === "pending_review").map((e) => <ReviewPanel key={e.id} e={e} />)}
+            {list
+              .filter((e) => e.status === "pending_review" && e.type === "dividend.reported")
+              .map((e) => <ReviewPanel key={e.id} e={e} />)}
             <Table>
               <TableHeader>
                 <TableRow>
@@ -31,7 +35,7 @@ export default function Events() {
               </TableHeader>
               <TableBody>
                 {list.map((e) => (
-                  <TableRow key={e.id}>
+                  <TableRow key={e.id} id={e.id}>
                     <TableCell className="font-mono text-xs">{e.id}</TableCell>
                     <TableCell className="whitespace-nowrap">{dateTime(e.received_at)}</TableCell>
                     <TableCell className="whitespace-normal">

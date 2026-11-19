@@ -68,6 +68,9 @@ export const api = {
   corrections: () => get<Correction[]>("/ops/corrections"),
   reconciliation: () => get<Reconciliation>("/ops/reconciliation"),
   ledger: () => get<Ledger>("/ops/ledger"),
+  opsStatements: () => get<Statement[]>("/ops/statements"),
+  reportDividend: (body: { symbol: string; ex_date: string; pay_date: string; rate_per_share: string }) =>
+    post<ExternalEvent>("/dev/custodian/dividends", body),
   integrationLog: () => get<IntegrationLogEntry[]>("/ops/integration-log?limit=500"),
   applyDividend: (eventId: string, reason: string) => post<Correction>(`/ops/events/${eventId}/apply`, { reason }),
 

@@ -4,6 +4,7 @@ import { useLogout, useMe, useResetDemo } from "@/api/hooks"
 import { ApiError } from "@/api/http"
 import type { Role } from "@/api/types"
 import { homeFor } from "@/lib/roles"
+import { DataSourcesLegend } from "@/components/shared"
 import Login from "@/pages/Login"
 import Portfolio from "@/pages/customer/Portfolio"
 import Cash from "@/pages/customer/Cash"
@@ -15,6 +16,9 @@ import Corrections from "@/pages/ops/Corrections"
 import Reconciliation from "@/pages/ops/Reconciliation"
 import LedgerPage from "@/pages/ops/Ledger"
 import Integrations from "@/pages/ops/Integrations"
+import OpsStatements from "@/pages/ops/Statements"
+import { RefLinksContext } from "@/lib/refs"
+import { useScrollToHash } from "@/lib/useScrollToHash"
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: 5_000 } },
@@ -39,6 +43,7 @@ const NAV: Record<Role, { to: string; label: string }[]> = {
   ops: [
     { to: "/ops", label: "Events" },
     { to: "/ops/corrections", label: "Corrections" },
+    { to: "/ops/statements", label: "Statements" },
     { to: "/ops/reconciliation", label: "Reconciliation" },
     { to: "/ops/ledger", label: "Ledger" },
     { to: "/ops/integrations", label: "Integrations" },
@@ -51,6 +56,7 @@ function Shell({ role }: { role: Role }) {
   const logout = useLogout()
   const reset = useResetDemo()
   const navigate = useNavigate()
+  useScrollToHash()
 
   if (me.isPending) return null
   if (me.isError) return <Navigate to="/login" replace />
@@ -77,7 +83,10 @@ function Shell({ role }: { role: Role }) {
             </NavLink>
           ))}
         </nav>
-        <div className="flex gap-4 text-xs text-muted-foreground md:mt-auto md:block md:space-y-1">
+        <div className="hidden md:mt-auto md:block">
+          <DataSourcesLegend />
+        </div>
+        <div className="flex gap-4 text-xs text-muted-foreground md:block md:space-y-1">
           <p className="hidden truncate md:block">{me.data.email}</p>
           <button className="block hover:text-foreground" onClick={() => logout.mutate(undefined, { onSuccess: () => navigate("/login") })}>
             Log out
@@ -88,7 +97,9 @@ function Shell({ role }: { role: Role }) {
         </div>
       </aside>
       <main className="w-full min-w-0 max-w-5xl space-y-8 p-4 md:p-10">
-        <Outlet />
+        <RefLinksContext.Provider value={role === "ops"}>
+          <Outlet />
+        </RefLinksContext.Provider>
       </main>
     </div>
   )
@@ -115,6 +126,7 @@ const router = createBrowserRouter([
       { path: "corrections", element: <Corrections /> },
       { path: "reconciliation", element: <Reconciliation /> },
       { path: "ledger", element: <LedgerPage /> },
+      { path: "statements", element: <OpsStatements /> },
       { path: "integrations", element: <Integrations /> },
     ],
   },
