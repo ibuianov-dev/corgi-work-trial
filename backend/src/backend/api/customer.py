@@ -69,6 +69,9 @@ def get_portfolio(user: CustomerUser) -> PortfolioOut:
             )
 
         pending = [t_ for t_ in s.transfers.values() if t_.account_id == account.id and t_.status == "pending"]
+        available = orders.available_cash(s, account.id, today)
+        # Live orders must pass both checks (ledger and Alpaca), so the investable amount is the smaller.
+        live_available = min(available, services.live_available_cash(s, live, account)) if live else None
         return PortfolioOut(
             as_of=today,
             account_value=v.total,
@@ -76,14 +79,14 @@ def get_portfolio(user: CustomerUser) -> PortfolioOut:
             investment_gain=v.total - contributions,
             cash=v.cash,
             reserved_cash=orders.reserved_cash(s, account.id),
-            available_cash=orders.available_cash(s, account.id, today),
+            available_cash=available,
             accrued_dividends=v.accrued_total,
             market_value=v.market_value,
             pending_deposits=[TransferOut.model_validate(p) for p in pending],
             holdings=holdings,
             bank=BankLinkOut.model_validate(account.bank),  # declared fields only: tokens never leave
             funding_mode="live" if live else "simulated",
-            live_available_cash=services.live_available_cash(s, live, account) if live else None,
+            live_available_cash=live_available,
             latest_return=latest,
         )
 

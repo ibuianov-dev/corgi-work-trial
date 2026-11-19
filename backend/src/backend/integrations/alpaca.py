@@ -138,6 +138,18 @@ class AlpacaClient:
             },
         )
 
+    def journal_cash(self, from_account: str, to_account: str, amount: Decimal) -> dict:
+        """Instant cash journal (JNLC) between two accounts. Only used to empty the sandbox account
+        on reset: unlike an ACH withdrawal it doesn't wait for deposits to clear."""
+        return self._call(
+            "POST",
+            "/v1/journals",
+            json={"entry_type": "JNLC", "from_account": from_account, "to_account": to_account, "amount": fmt(amount)},
+        )
+
+    def cancel_transfer(self, account_id: str, transfer_id: str) -> None:
+        self._call("DELETE", f"/v1/accounts/{account_id}/transfers/{transfer_id}")
+
     def list_transfers(self, account_id: str) -> list[dict]:
         return self._call("GET", f"/v1/accounts/{account_id}/transfers", params={"limit": 100})
 
@@ -181,6 +193,13 @@ class AlpacaClient:
 
     def trading_account(self, account_id: str) -> dict:
         return self._call("GET", f"/v1/trading/accounts/{account_id}/account")
+
+    def cancel_open_orders(self, account_id: str) -> None:
+        self._call("DELETE", f"/v1/trading/accounts/{account_id}/orders")
+
+    def close_all_positions(self, account_id: str) -> None:
+        """Market-sells everything. Fills only during market hours."""
+        self._call("DELETE", f"/v1/trading/accounts/{account_id}/positions", params={"cancel_orders": "true"})
 
     def positions(self, account_id: str) -> list[dict]:
         return self._call("GET", f"/v1/trading/accounts/{account_id}/positions")

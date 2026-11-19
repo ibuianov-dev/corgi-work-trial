@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     alpaca_api_secret: str = ""
     alpaca_base_url: str = "https://broker-api.sandbox.alpaca.markets"
     alpaca_account_id: str = ""  # the demo customer's Alpaca account (created by alpaca_setup)
+    alpaca_firm_account_id: str = ""  # Broker dashboard firm account; demo reset journals leftover cash here
 
     # Plaid (sandbox only): bank linking + balance check before each deposit. FUNDING_MODE picks
     # how the linked bank funds Alpaca: a Plaid processor token, or Alpaca's own test bank.

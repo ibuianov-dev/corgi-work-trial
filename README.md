@@ -1,0 +1,105 @@
+# Corgi Invest · Work Trial, Track 2: Investment App
+
+Customers fund an account, invest in a model portfolio and follow their performance. An
+operations team checks the records against the custodian and corrects them, with every change traceable.
+
+- **Live app:** _<add your Vercel URL>_
+- **Decision log:** [NOTES.md](NOTES.md) · **System design:** [initial-system-design.svg](initial-system-design.svg)
+- **Sandbox evidence:** sign in as ops → **Integrations** → **Export JSON** (every Alpaca/Plaid call, sanitized)
+
+## Demo logins
+
+| Role | Email | Password |
+|---|---|---|
+| Customer | `customer@corgi.demo` | `demo1234` |
+| Operations | `ops@corgi.demo` | `demo1234` |
+
+**Plaid sandbox bank** (Cash → Fund from → *Plaid bank · live*): in Plaid Link choose
+**Continue without phone number**, pick any bank, then sign in with username **`custom_alex`**
+(any password). Its owner is Alex Rivera, matching the Alpaca account holder, so Alpaca approves it.
+Without that saved user, use username `user_custom` and paste this as the password:
+
+```
+{"override_accounts":[{"type":"depository","subtype":"checking","starting_balance":25000,"meta":{"name":"Demo Checking"},"identity":{"names":["Alex Rivera"]}}]}
+```
+
+`user_good` / `pass_good` also works, but its owner isn't Alex Rivera, so Alpaca rejects the bank and
+the app falls back to Alpaca's test bank automatically.
+
+## Try the scenario (late dividend)
+
+1. **Customer → Statements:** October 2026 return **2.57%**, already seen by the customer.
+2. **Ops → Events:** a late BND dividend (ex-date 2026-10-30, paid 2026-11-05) is already waiting for review.
+   To introduce another one yourself, use **Report a custodian dividend…**, e.g. VTI, ex-date 2026-10-28, paid 2026-11-02, 0.85 per share.
+3. **Ops → Reconciliation:** cash differs from the custodian by the dividend ($10.17), flagged as missing in our ledger.
+4. **Ops → Events:** review the report, enter a reason, confirm. This creates a correction and two journals (ex-date and pay date).
+5. **Customer (or Ops) → Statements:** the original **2.57%** stays next to the revised **2.68%**, with the reason and links to the supporting records. Open **How was this calculated?** for the full Modified Dietz breakdown, and click any journal id to see it in the ledger.
+
+Core workflow: **Cash** (link a bank, deposit, see pending vs available) → **Invest** (orders and their
+status) → **Portfolio** (value, contributions and gain shown separately) → **Activity** and **Statements**.
+Ops also has **Corrections** (audit trail: who, when, why), **Ledger** and **Integrations**.
+**Reset demo data** (bottom of the sidebar) restores the seeded story.
+
+## Live vs simulated
+
+| Piece | Status |
+|---|---|
+| Alpaca: customer account opening, ACH bank link, deposits, notional orders, fills, cash/positions for reconciliation | **Live sandbox** (Broker API) |
+| Plaid: Link, real-time balance check before each deposit, processor token funding Alpaca | **Live sandbox** |
+| Seeded October history (deposits, fills, statement v1) | **Simulated**: the sandbox can't backdate activity |
+| Late dividend from the custodian | **Simulated**: the sandbox can't produce dividends |
+| Prices used for valuation | **Simulated**: fixed, documented price table |
+| "Simulated bank" funding option | **Simulated custodian**; pick *Plaid bank · live* to go through the sandboxes |
+
+The UI labels every record: **Live · Alpaca/Plaid sandbox** or **Simulated**.
+
+## Assumptions
+
+- **Scope:** USD only, one model portfolio (VTI 60% / BND 30% / VXUS 10%), no fees, no tax, no withdrawals or rebalancing.
+- **Prices:** a fixed, documented table (Oct 6, Oct 23, Oct 31, Nov 18, 2026). Valuation uses the latest close on or before the date.
+- **Settlement:** a deposit is pending until the custodian settles it. Pending money isn't investable and isn't in account value. Simulated deposits settle in ~30 s and Alpaca sandbox ACH in ~5 min. Trades post on the fill date (T+1 isn't modeled). Live orders fill only in market hours (9:30–4:00 ET).
+- **Business dates** are US Eastern (markets and ACH run on New York time); timestamps are stored in UTC. No holiday calendar or cutoff times.
+- **Money:** exact decimals everywhere (never floats), rounded half-up to the cent only when posting cash. Share quantities have 9 decimals.
+- **Returns:** monthly Modified Dietz. Deposits are weighted cash flows that count from the end of their settlement day, `w = (days in month − day) / days in month`, so they never count as gains.
+- **Dividends** are income on the **ex-date** (accrued until paid). A dividend counts the shares held before the ex-date. If it lands in a month the customer already has a statement for, ops must review it, and applying it creates a new statement version; the original stays.
+- **Limits:** minimum investment $10 (every order ≥ $1, Alpaca's minimum), maximum deposit $50,000.
+
+## How it's built
+
+React + Vite + Tailwind/shadcn frontend and a FastAPI (Python 3.12) backend, deployed as **one Vercel
+project** (same domain, so the HttpOnly login cookie is first-party), on **Postgres (Supabase)**.
+
+- **Double-entry, append-only ledger:** every journal sums to zero per unit (USD and each ticker), checked in code and backed by database constraints. Fixes are reversals or new journals, never edits.
+- **Every balance comes from the ledger:** cash, holdings and contributions are sums of entries.
+- **Ingestion:** external events are deduplicated on (source, external id); polling the same status twice changes nothing.
+- **Concurrency:** a per-account Postgres lock serializes polling and money movement, and a unique index allows one fill journal per order.
+- **Idempotency keys** on deposits, investments and corrections: a retried request replays the stored response instead of moving money twice. For orders, the key is also Alpaca's `client_order_id`.
+- **Reconciliation** compares our ledger with the custodians' own records (cash, positions, each transaction). Differences are resolved through corrections that record who, when and why.
+- **Tests:** 66 backend tests on a real Postgres, covering zero-sum journals, Modified Dietz against hand-computed values, dedupe, the late-dividend flow, concurrency and idempotency. No network in tests.
+
+## Known gaps
+
+- **Deposits at Alpaca aren't idempotent end to end:** its transfers API takes no client id. A crash right after Alpaca accepts a deposit leaves an orphan transfer, which reconciliation flags.
+- **No holiday calendar or cutoff times.** In production, dates would come from the custodian and a market calendar.
+- **TWR isn't computed** (Modified Dietz needs no daily valuations). There are no database triggers for append-only, and no SSE (polling only).
+- **"Reset demo data"** wipes our database but not Alpaca's sandbox account, so earlier live activity can appear in reconciliation.
+- **Sandbox-only:** Plaid access tokens are stored as-is (production would encrypt them), and Alpaca uses legacy API keys.
+
+## Run locally
+
+```bash
+# backend
+cd backend && cp .env.example .env     # fill in Supabase + sandbox keys
+uv sync && uv run alembic upgrade head
+uv run python -m backend.integrations.alpaca_setup   # once: opens the demo Alpaca account
+uv run backend                                       # API on :8000, seeds an empty database
+
+# frontend (proxies /api to :8000)
+cd frontend && npm install && npm run dev
+
+# tests (local Postgres, never Supabase)
+docker run -d --name corgi-test-db -e POSTGRES_PASSWORD=test -e POSTGRES_DB=corgi_test -p 54329:5432 postgres:17-alpine
+cd backend && uv run pytest
+```
+
+More detail: [backend/README.md](backend/README.md) · [frontend/README.md](frontend/README.md) · [AGENTS.md](AGENTS.md)
