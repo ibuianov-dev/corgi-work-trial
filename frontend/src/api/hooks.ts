@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ApiError, api } from "./http"
-import type { Order, Portfolio } from "./types"
+import type { Order, Portfolio, ResolveAction } from "./types"
 
 // One hook per endpoint. Mutations invalidate everything: the data set is tiny and
 // a single change (e.g. a correction) touches portfolio, history and statements at once.
@@ -83,14 +83,41 @@ export function useInvest() {
   })
 }
 
-export function useApplyDividend() {
+/** Ops: apply / accept the custodian's figures / dismiss an event waiting for review. */
+export function useResolveEvent() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ eventId, reason, key }: { eventId: string; reason: string; key: string }) =>
-      api.applyDividend(eventId, reason, key),
+    mutationFn: ({
+      eventId,
+      action,
+      reason,
+      key,
+    }: {
+      eventId: string
+      action: ResolveAction
+      reason: string
+      key: string
+    }) => api.resolveEvent(eventId, action, reason, key),
     retry: retryNetworkErrors,
     onSuccess: () => qc.invalidateQueries(),
   })
+}
+
+/** Ops: undo a wrong journal by appending its negation. */
+export function useReverseJournal() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ journalId, reason, key }: { journalId: string; reason: string; key: string }) =>
+      api.reverseJournal(journalId, reason, key),
+    retry: retryNetworkErrors,
+    onSuccess: () => qc.invalidateQueries(),
+  })
+}
+
+/** Ops: pull a custodian activity we never received into the event feed for review. */
+export function useImportActivity() {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: api.importActivity, onSuccess: () => qc.invalidateQueries() })
 }
 
 export function useResetDemo() {

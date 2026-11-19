@@ -125,13 +125,13 @@ Postings and enforcement are specified in `backend/AGENTS.md`. Ask before adding
 | Ledger | Double-entry, 5 accounts, zero-sum per unit | Answers "where did the money go?" straight from the ledger. |
 | Auth | JWT in an HttpOnly cookie | The JWT is the signed credential; the cookie is how the browser stores and sends it. |
 | Deployment | **One Vercel project**: static frontend + FastAPI as a Python function behind `/api/*` | Safari blocks third-party cookies, so the API must share the frontend's domain. One domain also gives Plaid a stable webhook URL. Replaced the earlier Vercel + Render plan (NOTES, Nov 18). |
+| Prices | **Documented price table** (Oct 6, Oct 23, Oct 31, Nov 18), also for live fills | The debrief figures must be fixed and reproducible. Real closes would have to replace the whole table at once: mixing them would revalue the seeded shares. Known gap: a live fill at a real price shows a small table-made gain or loss. |
 | Status updates | **Webhooks where the provider sends them (Plaid); polling on read where it doesn't (Alpaca)** | Plaid pushes bank-connection changes (login required, access revoked) that we'd otherwise only learn about when a deposit fails. Alpaca's Broker API has no webhooks, only SSE streams, and a serverless function can't hold one open, so pending transfers, open orders and bank approvals are polled when a page is read. Both paths go through the same ingestion and dedupe. |
 | Funding | Plaid → Alpaca processor token, timeboxed to 1–2h | Riskiest integration. Fallback is in the live/simulated table. |
 
 ## Still open (ask the human, don't decide silently)
 
 - Modified Dietz cash-flow timing convention (proposal in `backend/AGENTS.md`).
-- The documented price table: which dates and values are used for valuation.
 - Settlement assumptions shown to the customer (deposit settlement time; trades posted at fill).
 
 ## Build order (vertical slice first; don't build in breadth)

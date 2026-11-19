@@ -11,6 +11,7 @@ import type {
   PlaidSandboxWebhook,
   Portfolio,
   Reconciliation,
+  ResolveAction,
   Statement,
   Transaction,
   Transfer,
@@ -87,10 +88,14 @@ export const api = {
   ledger: () => get<Ledger>("/ops/ledger"),
   opsStatements: () => get<Statement[]>("/ops/statements"),
   reportDividend: (body: { symbol: string; ex_date: string; pay_date: string; rate_per_share: string }) =>
-    post<ExternalEvent>("/dev/custodian/dividends", body),
+    post<ExternalEvent>("/ops/custodian/dividends", body),
   integrationLog: () => get<IntegrationLogEntry[]>("/ops/integration-log?limit=500"),
-  applyDividend: (eventId: string, reason: string, key: string) =>
-    postOnce<Correction>(`/ops/events/${eventId}/apply`, { reason }, key),
+  resolveEvent: (eventId: string, action: ResolveAction, reason: string, key: string) =>
+    postOnce<Correction>(`/ops/events/${eventId}/resolve`, { action, reason }, key),
+  reverseJournal: (journalId: string, reason: string, key: string) =>
+    postOnce<Correction>(`/ops/journals/${journalId}/reverse`, { reason }, key),
+  importActivity: (activityId: string) =>
+    post<ExternalEvent>(`/ops/reconciliation/${encodeURIComponent(activityId)}/import`),
 
   resetDemo: () => post<null>("/dev/reset"),
 }

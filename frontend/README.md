@@ -15,7 +15,7 @@ npm run format  # Prettier; `npm run format:check` only checks
 
 All data comes from the FastAPI service in `../backend` through `src/api/http.ts`. Requests
 go to the same-origin `/api`, which Vite proxies to `http://localhost:8000` (start the API
-first: `cd ../backend && uv run backend`). The **Reset demo data** link re-seeds the API.
+first: `cd ../backend && uv run backend`). The **Reset demo data** link (ops only) re-seeds the API.
 
 Demo logins: `customer@corgi.demo` / `demo1234`, `ops@corgi.demo` / `demo1234`.
 

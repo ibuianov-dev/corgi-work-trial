@@ -3,12 +3,12 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { useApplyDividend, useEvents } from "@/api/hooks"
+import { useEvents, useResolveEvent } from "@/api/hooks"
 import { ReportDividendCard } from "@/pages/ops/ReportDividendCard"
 import { useIdempotencyKey } from "@/lib/useIdempotencyKey"
-import type { ExternalEvent } from "@/api/types"
+import type { ExternalEvent, ResolveAction } from "@/api/types"
 import { Async, PageTitle, Refs, SourceBadge, StatusBadge } from "@/components/shared"
-import { dateTime } from "@/lib/format"
+import { dateTime, money } from "@/lib/format"
 
 /** How the event reached us: Plaid pushes webhooks, Alpaca and the simulated custodian are polled. */
 function arrivedBy(e: ExternalEvent) {
@@ -27,7 +27,7 @@ export default function Events() {
         {(list) => (
           <>
             {list
-              .filter((e) => e.status === "pending_review" && e.type === "dividend.reported")
+              .filter((e) => e.status === "pending_review" && e.actions.length > 0)
               .map((e) => (
                 <ReviewPanel key={e.id} e={e} />
               ))}
@@ -74,48 +74,90 @@ export default function Events() {
   )
 }
 
+/** What each action does, in words ops can check before confirming. */
+function describe(e: ExternalEvent, action: ResolveAction): { label: string; effect: string } {
+  const amount = money(e.payload.amount ?? "0")
+  if (action === "apply")
+    return {
+      label: "Apply dividend",
+      effect: `Posts the dividend on its ex-date (${e.payload.ex_date}) and pay date (${e.payload.pay_date}) and creates a new version of every affected statement. The customer keeps seeing the original next to the revision.`,
+    }
+  if (action === "accept_custodian" && e.type === "dividend.reported")
+    return {
+      label: `Accept custodian's ${amount}`,
+      effect:
+        "Posts the custodian's amount (the cash that actually moves) and keeps our expected amount next to it on the journals. Affected statements get a new version.",
+    }
+  if (action === "accept_custodian")
+    return {
+      label: `Record ${amount} deposit`,
+      effect:
+        "Records the deposit as the custodian settled it: a deposit journal (a contribution, never a gain) and, if we had no record, a transfer. Affected statements get a new version.",
+    }
+  return {
+    label: "Dismiss",
+    effect: "Closes the event without posting anything. The reason is kept on the correction.",
+  }
+}
+
 function ReviewPanel({ e }: { e: ExternalEvent }) {
-  const apply = useApplyDividend()
+  const resolve = useResolveEvent()
   const [reason, setReason] = useState("")
   const [key, rotateKey] = useIdempotencyKey() // one per decision; a retried click replays it
-  const [confirming, setConfirming] = useState(false)
+  const [chosen, setChosen] = useState<ResolveAction | null>(null)
 
   return (
-    <Card>
+    <Card id={`review-${e.id}`}>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           Needs review <SourceBadge source={e.source} />
+          <span className="font-mono text-xs font-normal text-muted-foreground">{e.id}</span>
         </CardTitle>
         <CardDescription>{e.summary}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
-        <p className="text-muted-foreground">
-          Posts the dividend on its ex-date ({e.payload.ex_date}) and pay date ({e.payload.pay_date}) and creates a new
-          version of every affected statement. The customer keeps seeing the original next to the revision.
-        </p>
+        {e.review_note && <p>{e.review_note}</p>}
         <Input
           value={reason}
           onChange={(ev) => {
             setReason(ev.target.value)
-            setConfirming(false)
+            setChosen(null)
             rotateKey()
           }}
           placeholder="Reason (required)"
           className="max-w-md"
         />
-        {apply.isError && <p className="text-destructive">{apply.error.message}</p>}
-        {!confirming ? (
-          <Button disabled={!reason.trim()} onClick={() => setConfirming(true)}>
-            Apply dividend
-          </Button>
+        {resolve.isError && <p className="text-destructive">{resolve.error.message}</p>}
+        {chosen === null ? (
+          <div className="flex flex-wrap gap-2">
+            {e.actions.map((a) => (
+              <Button
+                key={a}
+                variant={a === "dismiss" ? "outline" : "default"}
+                disabled={!reason.trim()}
+                onClick={() => {
+                  setChosen(a)
+                  rotateKey()
+                }}
+              >
+                {describe(e, a).label}
+              </Button>
+            ))}
+          </div>
         ) : (
-          <div className="flex gap-2">
-            <Button disabled={apply.isPending} onClick={() => apply.mutate({ eventId: e.id, reason, key })}>
-              Confirm
-            </Button>
-            <Button variant="ghost" onClick={() => setConfirming(false)}>
-              Cancel
-            </Button>
+          <div className="space-y-2">
+            <p className="text-muted-foreground">{describe(e, chosen).effect}</p>
+            <div className="flex gap-2">
+              <Button
+                disabled={resolve.isPending}
+                onClick={() => resolve.mutate({ eventId: e.id, action: chosen, reason, key })}
+              >
+                Confirm: {describe(e, chosen).label}
+              </Button>
+              <Button variant="ghost" onClick={() => setChosen(null)}>
+                Cancel
+              </Button>
+            </div>
           </div>
         )}
       </CardContent>

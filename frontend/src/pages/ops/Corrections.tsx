@@ -29,9 +29,12 @@ export default function Corrections() {
                   <TableCell className="font-mono text-xs">{c.id}</TableCell>
                   <TableCell className="whitespace-nowrap">{dateTime(c.created_at)}</TableCell>
                   <TableCell>{c.created_by}</TableCell>
-                  <TableCell className="whitespace-normal">{c.reason}</TableCell>
+                  <TableCell className="whitespace-normal">
+                    {c.reason}
+                    <div className="text-xs text-muted-foreground">{c.type.replaceAll("_", " ")}</div>
+                  </TableCell>
                   <TableCell>
-                    <Ref id={c.event_id} />
+                    {c.event_id ? <Ref id={c.event_id} /> : <span className="text-xs">ledger</span>}
                   </TableCell>
                   <TableCell>
                     <Refs ids={c.journal_ids} />

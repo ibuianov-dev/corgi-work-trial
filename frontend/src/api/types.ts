@@ -140,16 +140,20 @@ export interface ExternalEvent {
   summary: string
   occurred_at: string
   received_at: string
-  status: "received" | "processed" | "pending_review"
+  status: "received" | "processed" | "pending_review" | "dismissed"
   deliveries: number
   journal_ids: string[]
   payload: Record<string, string>
+  actions: ResolveAction[] // what ops can do while it waits for review
+  review_note: string | null // why it's waiting, in plain words
 }
+
+export type ResolveAction = "apply" | "accept_custodian" | "dismiss"
 
 export interface Correction {
   id: string
   type: string
-  event_id: string
+  event_id: string | null // null for a journal reversal started from the ledger
   created_by: string
   created_at: string
   reason: string
@@ -166,6 +170,8 @@ export interface ReconItem {
   difference: string
   status: "matched" | "amount_mismatch" | "missing_in_ledger" | "missing_at_custodian"
   note?: string
+  event_id: string | null // the event waiting for review that explains this line
+  importable: boolean // custodian activity we never received: ops can pull it in for review
 }
 
 export interface Reconciliation {
@@ -189,6 +195,8 @@ export interface Journal {
   created_by: string
   reason: string | null
   reverses_journal_id: string | null
+  reversed_by: string | null
+  reversible: boolean
   zero_sum: boolean
   entries: LedgerEntry[]
 }

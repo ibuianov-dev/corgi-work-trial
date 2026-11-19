@@ -82,5 +82,8 @@ Okay I got the main objective. The application is done but there are some points
 - Test the security even deeper. Add API tests, integration tests, e2e tests
 - Redesign and polish frontend/UI
 
-## Nov 18, 2:14 PM 
+## Nov 19, 2:14 PM 
 Switched Plaid to webhooks so the app finds out right away when a customer's bank login breaks or access gets revoked instead of waiting for a deposit to fail. Alpaca stays on polling because its Broker API has no webhooks and its event streams need an always-on worker that Vercel doesn't run. Every webhook is checked against Plaid's signature before anything happens and the bank status always comes from asking Plaid again so duplicate or out of order webhooks can't leave it wrong. The customer gets a Reconnect bank button and deposits pause until they sign in again. I also added one formatting setup for both the backend and the frontend so the code style stays the same everywhere.
+
+## Nov 19, 2:54 PM: Review fixes
+Went through some feedback on the app and fixed the parts that mattered most. Reset demo data is now ops only because it wipes the database and empties the live Alpaca account. Ops can now do more than apply a late dividend. They can accept the custodian's amount when it differs from ours or record a deposit we never got or dismiss an event that needs no change or reverse any journal from the ledger. Every one of these needs a reason and keeps the original statement visible next to the new one. I kept the documented price table for valuation even though live Alpaca fills happen at real prices. The debrief numbers need to stay fixed and switching only some prices to real ones would revalue the seeded shares and make the gain look even more wrong. That gap is written down in the README.

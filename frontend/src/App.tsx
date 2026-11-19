@@ -94,9 +94,18 @@ function Shell({ role }: { role: Role }) {
           >
             Log out
           </button>
-          <button className="block hover:text-foreground" onClick={() => reset.mutate()}>
-            Reset demo data
-          </button>
+          {role === "ops" && (
+            <button
+              className="block hover:text-foreground"
+              disabled={reset.isPending}
+              onClick={() => {
+                if (window.confirm("Reset all demo data? This also empties the live Alpaca sandbox account."))
+                  reset.mutate()
+              }}
+            >
+              Reset demo data
+            </button>
+          )}
         </div>
       </aside>
       <main className="w-full min-w-0 max-w-5xl space-y-8 p-4 md:p-10">

@@ -3,9 +3,9 @@
 Customers fund an account, invest in a model portfolio and follow their performance. An
 operations team checks the records against the custodian and corrects them, with every change traceable.
 
-- **Live app:** _<add your Vercel URL>_
+- **Live app:** https://corgi-work-trial.vercel.app/
 - **Decision log:** [NOTES.md](NOTES.md) · **System design:** [initial-system-design.svg](initial-system-design.svg)
-- **Sandbox evidence:** sign in as ops → **Integrations** → **Export JSON** (every Alpaca/Plaid call, sanitized)
+- **Sandbox evidence:** sign in as ops → **Integrations** → **Export JSON** (every Alpaca/Plaid call and every Plaid webhook received, sanitized)
 
 ## Demo logins
 
@@ -37,8 +37,10 @@ the app falls back to Alpaca's test bank automatically.
 
 Core workflow: **Cash** (link a bank, deposit, see pending vs available) → **Invest** (orders and their
 status) → **Portfolio** (value, contributions and gain shown separately) → **Activity** and **Statements**.
-Ops also has **Corrections** (audit trail: who, when, why), **Ledger** and **Integrations**.
-**Reset demo data** (bottom of the sidebar) restores the seeded story.
+Ops also has **Corrections** (audit trail: who, when, why), **Ledger** and **Integrations**. Every event waiting
+for review can be applied, settled at the custodian's figures, or dismissed, and any journal can be reversed
+from the Ledger, always with a reason. Reconciliation links each unexplained line to the event that resolves it.
+**Reset demo data** (bottom of the ops sidebar) restores the seeded story.
 
 ## Live vs simulated
 
@@ -76,14 +78,15 @@ project** (same domain, so the HttpOnly login cookie is first-party), on **Postg
 - **Concurrency:** a per-account Postgres lock serializes polling and money movement, and a unique index allows one fill journal per order.
 - **Idempotency keys** on deposits, investments and corrections: a retried request replays the stored response instead of moving money twice. For orders, the key is also Alpaca's `client_order_id`.
 - **Reconciliation** compares our ledger with the custodians' own records (cash, positions, each transaction). Differences are resolved through corrections that record who, when and why.
-- **Tests:** 66 backend tests on a real Postgres, covering zero-sum journals, Modified Dietz against hand-computed values, dedupe, the late-dividend flow, concurrency and idempotency. No network in tests.
+- **Tests:** 98 backend tests on a real Postgres, covering zero-sum journals, Modified Dietz against hand-computed values, dedupe, the late-dividend flow, ops corrections and reversals, Plaid webhook signatures, concurrency and idempotency. No network in tests.
 
 ## Known gaps
 
-- **Deposits at Alpaca aren't idempotent end to end:** its transfers API takes no client id. A crash right after Alpaca accepts a deposit leaves an orphan transfer, which reconciliation flags.
+- **Deposits at Alpaca aren't idempotent end to end:** its transfers API takes no client id. A crash right after Alpaca accepts a deposit leaves an orphan transfer. Reconciliation flags it, ops imports it for review and records it with a reason.
+- **Live fills are valued at the documented price table.** Alpaca sandbox orders fill at real market prices, so a live buy can show a small gain or loss that comes from the price table, not the market. Kept on purpose: the seeded history and the debrief figures need fixed, reproducible prices, and real closes would have to replace the whole table at once (mixing them would revalue the seeded shares).
 - **No holiday calendar or cutoff times.** In production, dates would come from the custodian and a market calendar.
-- **TWR isn't computed** (Modified Dietz needs no daily valuations). There are no database triggers for append-only, and no SSE (polling only).
-- **"Reset demo data"** wipes our database but not Alpaca's sandbox account, so earlier live activity can appear in reconciliation.
+- **TWR isn't computed** (Modified Dietz needs no daily valuations). There are no database triggers for append-only. Alpaca status is polled when a page loads (Alpaca has no webhooks, and its event streams need an always-on worker); Plaid uses webhooks.
+- **"Reset demo data"** (ops only) wipes our database and empties the Alpaca sandbox account as best it can: open orders and in-flight deposits are canceled, positions are sold (only fills in market hours) and leftover cash moves to the firm account. Until those settle, earlier live activity can still appear in reconciliation.
 - **Sandbox-only:** Plaid access tokens are stored as-is (production would encrypt them), and Alpaca uses legacy API keys.
 
 ## Run locally
