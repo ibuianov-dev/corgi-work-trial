@@ -10,7 +10,7 @@ problem (30), working app (25), sandbox integrations (20), live debrief (15),
 engineering judgment (10). **Correct, explainable money beats feature count.**
 
 **Roles**
-- **Customer**: links a bank, deposits, invests in one model portfolio, views portfolio,
+- **Customer**: links a bank, deposits, picks one of five model portfolios and invests in it, views portfolio,
   performance, transaction history and monthly statements.
 - **Operations reviewer**: reviews events, reconciles our ledger against the custodian
   (Alpaca), applies corrections with a reason, sees impact and audit trail.
@@ -125,7 +125,7 @@ Postings and enforcement are specified in `backend/AGENTS.md`. Ask before adding
 | Return method | **Modified Dietz, monthly** | Weights each deposit by how long it was invested, so deposits aren't earnings. Needs only start/end values and cash flows, with no daily pricing. A late dividend changes the period's ending value, so we store a new return version. TWR is more accurate but needs daily valuations, which is too much for 48 hours. |
 | Rounding | **ROUND_HALF_UP to the cent, only when posting cash** | Never round in intermediate math. |
 | Precision | Cash `NUMERIC(18,2)`, quantities `NUMERIC(18,9)`, prices `NUMERIC(18,6)`, returns as a ratio (shown as %) | Check Alpaca's fractional-share precision before locking the 9. |
-| Model portfolio | **VTI 60% / BND 30% / VXUS 10%** | BND pays monthly, so a late monthly dividend is realistic. |
+| Model portfolios | **Five models over the same three funds (VTI / BND / VXUS)**: Conservative 20/70/10, Moderate 40/50/10, Balanced 60/30/10 (default, the seeded customer's), Growth 65/15/20, Aggressive 70/10/20. Switching changes new investments only (no rebalancing) | Same funds keep the price table and the dividend scenario as they are (BND pays monthly). Every weight is at least 10%, so a $10 minimum gives every order at least $1. The debrief figures stay on Balanced. |
 | Ledger | Double-entry, 5 accounts, zero-sum per unit | Answers "where did the money go?" straight from the ledger. |
 | Auth | JWT in an HttpOnly cookie | The JWT is the signed credential; the cookie is how the browser stores and sends it. |
 | Deployment | **One Vercel project**: static frontend + FastAPI as a Python function behind `/api/*` | Safari blocks third-party cookies, so the API must share the frontend's domain. One domain also gives Plaid a stable webhook URL. Replaced the earlier Vercel + Render plan (NOTES, Nov 18). |
@@ -192,7 +192,7 @@ Update this table whenever something moves between live and simulated.
 
 ## Working rules for agents
 
-- **Scope discipline.** One model portfolio, USD only, no fees, no tax, no withdrawals or
+- **Scope discipline.** Five model portfolios over the same three funds, USD only, no fees, no tax, no withdrawals or
   rebalancing unless the human asks. Don't add services, queues, or microservices.
 - **Ask before** changing the ledger accounts, the data model of journals, statements, or
   events, or anything under "Still open".

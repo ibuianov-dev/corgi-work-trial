@@ -32,6 +32,7 @@ export const useOrders = () =>
       (q.state.data as Order[] | undefined)?.some((o) => OPEN.includes(o.status)) ? POLL_MS : false,
   })
 
+export const useModels = () => useQuery({ queryKey: ["models"], queryFn: api.models, staleTime: Infinity })
 export const useTransactions = () => useQuery({ queryKey: ["transactions"], queryFn: api.transactions })
 export const useStatements = () => useQuery({ queryKey: ["statements"], queryFn: api.statements })
 export const useEvents = () => useQuery({ queryKey: ["events"], queryFn: api.events })
@@ -128,6 +129,15 @@ export function useResetDemo() {
 export const useCreateLinkToken = () => useMutation({ mutationFn: (update: boolean) => api.createLinkToken(update) })
 
 /** After Link update mode: the server re-reads the bank from Plaid. */
+/** Switch the model new investments follow (moves no money, so no idempotency key). */
+export function useChooseModel() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: api.chooseModel,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["portfolio"] }),
+  })
+}
+
 /** The customer's statements page reports that it showed every version (the first view is kept). */
 export function useMarkStatementsSeen() {
   const qc = useQueryClient()

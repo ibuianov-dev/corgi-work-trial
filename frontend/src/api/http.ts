@@ -7,6 +7,7 @@ import type {
   ExternalEvent,
   IntegrationLogEntry,
   Ledger,
+  Model,
   Order,
   PlaidSandboxWebhook,
   Portfolio,
@@ -67,6 +68,8 @@ export const api = {
   me: () => get<User>("/me"),
 
   portfolio: () => get<Portfolio>("/portfolio"),
+  models: () => get<Model[]>("/models"),
+  chooseModel: (modelId: string) => post<Model>("/portfolio/model", { model_id: modelId }),
   orders: () => get<Order[]>("/orders"),
   transactions: () => get<Transaction[]>("/transactions"),
   statements: () => get<Statement[]>("/statements"),

@@ -1,6 +1,6 @@
 # Corgi Invest · Work Trial, Track 2: Investment App
 
-Customers fund an account, invest in a model portfolio and follow their performance. An
+Customers fund an account, choose one of five model portfolios, invest in it and follow their performance. An
 operations team checks the records against the custodian and corrects them, with every change traceable.
 
 - **Live app:** https://corgi-work-trial.vercel.app/
@@ -58,7 +58,7 @@ The UI labels every record: **Live · Alpaca/Plaid sandbox** or **Simulated**.
 
 ## Assumptions
 
-- **Scope:** USD only, one model portfolio (VTI 60% / BND 30% / VXUS 10%), no fees, no tax, no withdrawals or rebalancing.
+- **Scope:** USD only, five model portfolios over the same three funds (Conservative VTI 20 / BND 70 / VXUS 10 · Moderate 40/50/10 · **Balanced 60/30/10**, the default and the debrief's · Growth 65/15/20 · Aggressive 70/10/20). Switching models on the Invest page changes new investments only. No fees, no tax, no withdrawals or rebalancing.
 - **Prices:** a fixed, documented table (Oct 6, Oct 23, Oct 31, Nov 18, 2026). Valuation uses the latest close on or before the date.
 - **Settlement:** a deposit is pending until the custodian settles it. Pending money isn't investable and isn't in account value. Simulated deposits settle in ~30 s and Alpaca sandbox ACH in ~5 min. Trades post on the fill date (T+1 isn't modeled). Live orders fill only in market hours (9:30–4:00 ET).
 - **Business dates** are US Eastern (markets and ACH run on New York time); timestamps are stored in UTC. No holiday calendar or cutoff times.

@@ -50,6 +50,14 @@ export interface Holding {
   market_value: Money
 }
 
+/** A model portfolio: the same three funds at different weights. New investments follow the chosen one. */
+export interface Model {
+  id: string
+  name: string
+  description: string
+  weights: { symbol: string; weight: Ratio }[]
+}
+
 export interface Portfolio {
   as_of: string
   account_value: Money
@@ -61,6 +69,7 @@ export interface Portfolio {
   accrued_dividends: Money
   market_value: Money
   pending_deposits: Transfer[]
+  model: Model // the model new investments follow
   holdings: Holding[]
   bank: BankLink
   funding_mode: "simulated" | "live" // where new deposits and orders go
