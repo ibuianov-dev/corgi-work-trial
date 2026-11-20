@@ -20,11 +20,11 @@ schema is built by the real Alembic migrations, and every test starts from a fre
 ```bash
 docker run -d --name corgi-test-db -e POSTGRES_PASSWORD=test -e POSTGRES_DB=corgi_test \
   -p 54329:5432 postgres:17-alpine
-uv run pytest
+uv run pytest            # or `make test` from the repo root (118 tests)
 uv run ruff check src tests migrations && uv run ruff format src tests migrations
 ```
 
-## Current stage: Postgres + live Alpaca and Plaid sandboxes
+## What's built
 
 - **Storage:** Postgres on Supabase. `models.py` holds the tables (SQLAlchemy, mapped as
   dataclasses); `store.py` gives each request one session and one transaction that rolls back
@@ -44,6 +44,19 @@ uv run ruff check src tests migrations && uv run ruff format src tests migration
   `FUNDING_MODE=alpaca_direct` skips the processor token entirely. Plaid **webhooks** (`/api/webhooks/plaid`,
   signature-verified, needs `PLAID_WEBHOOK_URL`) report a broken or revoked bank login; deposits from that
   bank pause and the customer gets a Reconnect button. See `AGENTS.md` → Webhooks.
+- **Model portfolios:** five (`domain/orders.MODELS`), all over VTI / BND / VXUS at different
+  weights: Conservative 20/70/10, Moderate 40/50/10, **Balanced 60/30/10** (default; the seeded
+  story and the debrief figures), Growth 65/15/20, Aggressive 70/10/20. `accounts.model_id` holds
+  the customer's choice; switching moves no money and doesn't rebalance.
+- **Polling:** Alpaca has no webhooks, so pending transfers, open orders and pending bank links
+  are polled when a page loads, at most once every 5 s per account (`sync_cursors.alpaca_polled_at`),
+  with all open orders in one call. Invest and reconciliation always ask fresh.
+- **Reset:** wipes and re-seeds everything except `integration_log`, empties the reused Alpaca
+  sandbox account, and records `accounts.live_since` so reconciliation ignores the sandbox's older
+  transfers and fills (Alpaca keeps them forever).
+- **Schema check:** Vercel deploys don't run migrations. `store.SCHEMA_REVISION` names the newest
+  migration; `/api/health` returns 503 and any request that hits a missing column answers
+  `database_behind` with the command to run, instead of a bare 500.
 - **One-time Alpaca setup:** `uv run python -m backend.integrations.alpaca_setup` opens the demo
   customer's sandbox account (fictional data), links Alpaca's test bank and prints
   `ALPACA_ACCOUNT_ID` for `.env` / Vercel. Then reset the demo data.
@@ -78,8 +91,8 @@ and reconciliation always covers both custodians.
 ## Linking a bank in the demo (Plaid sandbox)
 
 Use a sandbox user whose owner name matches the Alpaca account holder, **Alex Rivera**:
-in Plaid Link pick any bank (e.g. First Platypus Bank), then sign in with username
-`user_custom` and paste this as the password:
+in Plaid Link pick any bank, then sign in with the saved user **`custom_alex`** (any password).
+Without that saved user, sign in with username `user_custom` and paste this as the password:
 
 ```json
 {"override_accounts":[{"type":"depository","subtype":"checking","starting_balance":25000,"meta":{"name":"Demo Checking"},"identity":{"names":["Alex Rivera"]}}]}
@@ -106,7 +119,8 @@ src/backend/
   integrations/      alpaca (live), plaid (live), alpaca_setup, fake_broker (simulated), custodian
   api/               routes + schemas (mirror frontend/src/api/types.ts); webhooks.py = Plaid receiver
   seed.py, runtime.py
-migrations/          Alembic (runs over DATABASE_URL_DIRECT)
+migrations/          Alembic (runs over DATABASE_URL_DIRECT); run `alembic upgrade head` before deploying
+tests/               pytest on a local Postgres; Alpaca and Plaid are in-memory fakes (no network)
 ```
 
 ## Endpoints

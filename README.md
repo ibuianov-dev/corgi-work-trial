@@ -4,8 +4,8 @@ Customers fund an account, choose one of five model portfolios, invest in it and
 operations team checks the records against the custodian and corrects them, with every change traceable.
 
 - **Live app:** https://corgi-work-trial.vercel.app/
-- **Decision log:** [NOTES.md](NOTES.md) · **System design:** [initial-system-design.svg](initial-system-design.svg)
-- **Sandbox evidence:** sign in as ops → **Integrations** → **Export JSON** (every Alpaca/Plaid call and every Plaid webhook received, sanitized)
+- **Sandbox evidence:** [evidence/](evidence/): the exported integration log ([sandbox-evidence.json](evidence/sandbox-evidence.json): every Alpaca and Plaid call and the signed Plaid webhook, sanitized) and screenshots of the Alpaca and Plaid dashboards. For the current log, sign in as ops → **Integrations** → **Export JSON**.
+- **Decision log:** [NOTES.md](NOTES.md) (dated, ends with a walkthrough of the finished app) · **System design:** [initial-system-design.svg](initial-system-design.svg)
 
 ## Demo logins
 
@@ -28,6 +28,8 @@ the app falls back to Alpaca's test bank automatically.
 
 ## Try the scenario (late dividend)
 
+0. **The demo is shared.** If October already shows a revised return, sign in as ops and click **Reset demo data**
+   (top bar) first. A reset also unlinks the Plaid bank, so link `custom_alex` again before trying the bank webhooks.
 1. **Customer → Statements:** October 2026 return **2.57%**, already seen by the customer.
 2. **Ops → Events:** a late BND dividend (ex-date 2026-10-30, paid 2026-11-05) is already waiting for review.
    To introduce another one yourself, use **Report a custodian dividend…**, e.g. VTI, ex-date 2026-10-28, paid 2026-11-02, 0.85 per share.
@@ -35,12 +37,15 @@ the app falls back to Alpaca's test bank automatically.
 4. **Ops → Events:** review the report, enter a reason, confirm. This creates a correction and two journals (ex-date and pay date).
 5. **Customer (or Ops) → Statements:** the original **2.57%** stays next to the revised **2.68%**, with the reason and links to the supporting records. Open **How was this calculated?** for the full Modified Dietz breakdown, and click any journal id to see it in the ledger.
 
-Core workflow: **Cash** (link a bank, deposit, see pending vs available) → **Invest** (orders and their
-status) → **Portfolio** (value, contributions and gain shown separately) → **Activity** and **Statements**.
+Core workflow: **Cash** (link a bank, deposit, see pending vs available) → **Invest** (pick one of five
+model portfolios, invest, follow each order to its fill) → **Portfolio** (value, contributions and gain shown
+separately) → **Activity** and **Statements**.
 Ops also has **Corrections** (audit trail: who, when, why), **Ledger** and **Integrations**. Every event waiting
 for review can be applied, settled at the custodian's figures, or dismissed, and any journal can be reversed
 from the Ledger, always with a reason. Reconciliation links each unexplained line to the event that resolves it.
-**Reset demo data** (bottom of the ops sidebar) restores the seeded story.
+**Integrations** shows every external call and webhook, exports them, and can ask the Plaid sandbox to break the
+bank login so you can watch the webhook arrive and the customer's **Reconnect bank** button appear.
+**Reset demo data** (ops top bar) restores the seeded story.
 
 ## Live vs simulated
 
@@ -48,7 +53,7 @@ from the Ledger, always with a reason. Reconciliation links each unexplained lin
 |---|---|
 | Alpaca: customer account opening, ACH bank link, deposits, notional orders, fills, cash/positions for reconciliation | **Live sandbox** (Broker API) |
 | Plaid: Link, real-time balance check before each deposit, processor token funding Alpaca | **Live sandbox** |
-| Plaid: bank-connection webhooks (login required, access revoked, repaired), signature-verified | **Live sandbox** (needs `PLAID_WEBHOOK_URL`; fire them from ops → Integrations) |
+| Plaid: bank-connection webhooks (login required, access revoked, repaired), signature-verified | **Live sandbox**, confirmed on the deployed app: a signed `ITEM: ERROR` webhook was verified and processed (row 1857 in the [evidence](evidence/sandbox-evidence.json)). Fire one from ops → Integrations after linking a Plaid bank. |
 | Seeded October history (deposits, fills, statement v1) | **Simulated**: the sandbox can't backdate activity |
 | Late dividend from the custodian | **Simulated**: the sandbox can't produce dividends |
 | Prices used for valuation | **Simulated**: fixed, documented price table |
@@ -83,6 +88,7 @@ project** (same domain, so the HttpOnly login cookie is first-party), on **Postg
 
 ## Known gaps
 
+- **No month-end close.** Statements are frozen by the seed (October only), and nothing freezes November or later. November hasn't ended (and the price table stops at Nov 18), so there's nothing honest to close yet. In production a Vercel Cron call on the 1st (or freezing a month on its first read after it ends) would create v1 with the same `freeze_month` that corrections use for new versions.
 - **Deposits at Alpaca aren't idempotent end to end:** its transfers API takes no client id. A crash right after Alpaca accepts a deposit leaves an orphan transfer. Reconciliation flags it, ops imports it for review and records it with a reason.
 - **Live fills are valued at the documented price table.** Alpaca sandbox orders fill at real market prices, so a live buy can show a small gain or loss that comes from the price table, not the market. Kept on purpose: the seeded history and the debrief figures need fixed, reproducible prices, and real closes would have to replace the whole table at once (mixing them would revalue the seeded shares).
 - **No holiday calendar or cutoff times.** In production, dates would come from the custodian and a market calendar.
