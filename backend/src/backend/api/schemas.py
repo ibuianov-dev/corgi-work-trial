@@ -28,6 +28,10 @@ class AmountIn(Schema):
     amount: str = Field(description='USD amount as a string, e.g. "250.00"')
 
 
+class ModelIn(Schema):
+    model_id: str
+
+
 class ReasonIn(Schema):
     reason: str
 
@@ -108,6 +112,18 @@ class HoldingOut(Schema):
     market_value: Dec
 
 
+class ModelWeightOut(Schema):
+    symbol: str
+    weight: Dec
+
+
+class ModelOut(Schema):
+    id: str
+    name: str
+    description: str
+    weights: list[ModelWeightOut]
+
+
 class LatestReturnOut(Schema):
     period: str
     label: str
@@ -127,6 +143,7 @@ class PortfolioOut(Schema):
     accrued_dividends: Dec
     market_value: Dec
     pending_deposits: list[TransferOut]
+    model: ModelOut  # the model new investments follow
     holdings: list[HoldingOut]
     bank: BankLinkOut
     funding_mode: Literal["simulated", "live"]  # where new deposits and orders go

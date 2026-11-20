@@ -35,7 +35,7 @@ from backend.models import (
 # The Alembic revision this code needs (the newest file in migrations/versions). Vercel deploys
 # don't run migrations, so /api/health compares this with the database and reports a mismatch.
 # tests/test_migrations.py fails if a new migration is added without updating it.
-SCHEMA_REVISION = "c3f9a7e2b6d4"
+SCHEMA_REVISION = "d81e5c4a9f20"
 
 
 class Table[T]:

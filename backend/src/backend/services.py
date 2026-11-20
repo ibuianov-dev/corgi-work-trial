@@ -335,7 +335,13 @@ def invest(
             "or switch to the simulated bank to invest the simulated balance.",
         )
     placed = orders.create_orders(
-        s, account.id, amount, now, client.source if client else c.sim.source, idempotency_key
+        s,
+        account.id,
+        amount,
+        now,
+        client.source if client else c.sim.source,
+        idempotency_key,
+        orders.model(account.model_id).weights,  # the account's current model; holdings aren't rebalanced
     )
     for o in placed:
         if client:

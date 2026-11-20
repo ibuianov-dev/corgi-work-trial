@@ -93,6 +93,8 @@ class Account(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), unique=True)  # one account per customer
     broker_account_id: Mapped[str] = mapped_column(String(64), unique=True)
     status: Mapped[str] = mapped_column(String(16))
+    # The model portfolio new investments follow (domain/orders.MODELS). Changing it doesn't rebalance.
+    model_id: Mapped[str] = mapped_column(String(32), default="balanced", server_default="balanced")
     # Set by a demo reset. The reused Alpaca sandbox account keeps every past transfer and fill;
     # reconciliation ignores the ones created before this, since the reset swept them out.
     live_since: Mapped[dt.datetime | None] = mapped_column(TS, default=None)

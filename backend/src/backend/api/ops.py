@@ -25,7 +25,7 @@ from backend.api.schemas import (
 from backend.auth import OpsUser
 from backend.clock import business_date
 from backend.domain import corrections, ledger, returns
-from backend.domain.orders import MODEL_PORTFOLIO
+from backend.domain.orders import MODEL_SYMBOLS
 from backend.errors import ApiError
 from backend.idempotency import require_key, run_once
 from backend.integrations import alpaca
@@ -223,8 +223,8 @@ def report_dividend(body: DividendReportIn, _: OpsUser) -> EventOut:
     """The custodian reports a dividend (e.g. a late one for a closed month). The Alpaca sandbox can't
     produce dividends, so ops plays the custodian here: this is product input, not a dev tool."""
     symbol = body.symbol.upper()
-    if symbol not in {sym for sym, _ in MODEL_PORTFOLIO}:
-        raise ApiError(422, "unknown_symbol", f"{symbol} isn't in the model portfolio.")
+    if symbol not in MODEL_SYMBOLS:
+        raise ApiError(422, "unknown_symbol", f"{symbol} isn't in any model portfolio.")
     if body.pay_date < body.ex_date:
         raise ApiError(422, "invalid_dates", "Pay date must be on or after the ex-date.")
     try:

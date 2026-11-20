@@ -98,10 +98,16 @@ backend/
   adjust the largest leg so the legs sum exactly to the requested amount. Alpaca rejects
   notional orders under $1, so validate the minimum invest amount.
 
-## Model portfolio
+## Model portfolios
 
-VTI 60% / BND 30% / VXUS 10%. Confirm each asset is `fractionable` via Alpaca's assets
-endpoint. BND pays monthly dividends, which is the basis of the late-dividend scenario.
+Five models in `domain/orders.MODELS`, all over VTI / BND / VXUS (the price table's funds):
+Conservative 20/70/10, Moderate 40/50/10, **Balanced 60/30/10** (default; the seeded customer
+and every debrief figure), Growth 65/15/20, Aggressive 70/10/20. `accounts.model_id` holds the
+customer's choice; `invest` splits by it. Switching (`POST /api/portfolio/model`) moves no money
+and doesn't rebalance; open orders keep their split. Keep every weight ≥ 10% (a $10 minimum
+then gives every leg ≥ $1; `tests/test_models.py` checks). A new fund needs prices in the
+table first. All three are `fractionable` at Alpaca. BND pays monthly dividends, which is the
+basis of the late-dividend scenario.
 
 ## Ledger (double-entry, append-only)
 

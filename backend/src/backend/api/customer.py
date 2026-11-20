@@ -10,6 +10,9 @@ from backend.api.schemas import (
     BankLinkOut,
     HoldingOut,
     LatestReturnOut,
+    ModelIn,
+    ModelOut,
+    ModelWeightOut,
     OrderOut,
     PortfolioOut,
     StatementOut,
@@ -41,8 +44,9 @@ def get_portfolio(user: CustomerUser) -> PortfolioOut:
         contributions = ledger.contributions(s, account.id, today)
         held = {h.symbol: h for h in v.holdings}
 
+        model = orders.model(account.model_id)
         holdings = []
-        for symbol, weight in orders.MODEL_PORTFOLIO:
+        for symbol, weight in model.weights:
             price = price_on(s, symbol, today)
             h = held.get(symbol)
             holdings.append(
@@ -83,12 +87,35 @@ def get_portfolio(user: CustomerUser) -> PortfolioOut:
             accrued_dividends=v.accrued_total,
             market_value=v.market_value,
             pending_deposits=[TransferOut.model_validate(p) for p in pending],
+            model=model_out(model),
             holdings=holdings,
             bank=BankLinkOut.model_validate(account.bank),  # declared fields only: tokens never leave
             funding_mode="live" if live else "simulated",
             live_available_cash=live_available,
             latest_return=latest,
         )
+
+
+def model_out(m: orders.Model) -> ModelOut:
+    weights = [ModelWeightOut(symbol=sym, weight=w) for sym, w in m.weights]
+    return ModelOut(id=m.id, name=m.name, description=m.description, weights=weights)
+
+
+@router.get("/models", response_model=list[ModelOut])
+def list_models(_: CustomerUser) -> list[ModelOut]:
+    """The model portfolios a customer can choose, from most conservative to most aggressive."""
+    return [model_out(m) for m in orders.MODELS.values()]
+
+
+@router.post("/portfolio/model", response_model=ModelOut)
+def choose_model(body: ModelIn, user: CustomerUser) -> ModelOut:
+    """Switch the model new investments follow. Moves no money (so no idempotency key) and
+    doesn't rebalance what's already held; open orders keep the split they were placed with."""
+    with DB.tx() as s:
+        account = own_account(s, user)
+        s.lock_account(account.id)  # an invest running now keeps the model it started with
+        account.model_id = orders.model(body.model_id).id
+        return model_out(orders.MODELS[account.model_id])
 
 
 @router.get("/orders", response_model=list[OrderOut])

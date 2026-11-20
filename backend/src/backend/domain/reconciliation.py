@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Literal
 
 from backend.domain import ledger
-from backend.domain.orders import MODEL_PORTFOLIO
+from backend.domain.orders import MODEL_SYMBOLS
 from backend.money import ZERO, fmt
 from backend.store import Store
 
@@ -84,7 +84,7 @@ def reconcile(
 
     # Positions, per ticker.
     ours_pos = ledger.holdings(s, account_id, as_of)
-    for symbol in sorted({sym for sym, _ in MODEL_PORTFOLIO} | set(ours_pos) | set(custodian_positions)):
+    for symbol in sorted(set(MODEL_SYMBOLS) | set(ours_pos) | set(custodian_positions)):
         o, t = ours_pos.get(symbol, ZERO), custodian_positions.get(symbol, ZERO)
         items.append(Item(symbol, f"{symbol} position", "qty", o, t, t - o, "matched" if o == t else "amount_mismatch"))
 

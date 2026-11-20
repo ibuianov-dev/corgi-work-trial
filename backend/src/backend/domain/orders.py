@@ -1,6 +1,7 @@
-"""Investing in the model portfolio: allocation, cash reservation, fills."""
+"""Investing in a model portfolio: allocation, cash reservation, fills."""
 
 import hashlib
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -11,22 +12,57 @@ from backend.models import OPEN_ORDER_STATUSES, ExternalEvent, Order
 from backend.money import ZERO, ZERO_CASH, D, round_cash
 from backend.store import Store
 
-MODEL_PORTFOLIO: tuple[tuple[str, Decimal], ...] = (("VTI", D("0.60")), ("BND", D("0.30")), ("VXUS", D("0.10")))
+Weights = tuple[tuple[str, Decimal], ...]
+
+
+@dataclass(frozen=True)
+class Model:
+    id: str
+    name: str
+    description: str
+    weights: Weights
+
+
+# Every model holds the same three funds at different weights: they're the ones in the documented
+# price table, and keeping each weight at 10% or more keeps every leg of a $10 minimum at least $1.
+MODEL_SYMBOLS = ("VTI", "BND", "VXUS")
+MODELS = {
+    m.id: m
+    for m in (
+        Model("conservative", "Conservative", "Mostly bonds: smaller swings, lower expected growth.",
+              (("VTI", D("0.20")), ("BND", D("0.70")), ("VXUS", D("0.10")))),
+        Model("moderate", "Moderate", "More bonds than stocks.",
+              (("VTI", D("0.40")), ("BND", D("0.50")), ("VXUS", D("0.10")))),
+        Model("balanced", "Balanced", "The classic mix: 60% US stocks, 30% bonds, 10% international.",
+              (("VTI", D("0.60")), ("BND", D("0.30")), ("VXUS", D("0.10")))),
+        Model("growth", "Growth", "Mostly stocks, some bonds.",
+              (("VTI", D("0.65")), ("BND", D("0.15")), ("VXUS", D("0.20")))),
+        Model("aggressive", "Aggressive", "Nearly all stocks: the biggest swings, the most expected growth.",
+              (("VTI", D("0.70")), ("BND", D("0.10")), ("VXUS", D("0.20")))),
+    )
+}  # fmt: skip
+DEFAULT_MODEL = "balanced"  # the seeded customer's model; the debrief figures depend on it
 MIN_ORDER = D("1.00")  # Alpaca rejects notional orders under $1
 MIN_INVESTMENT = D("10.00")  # so the smallest (10%) leg is always at least $1
 BUY_FILL = "buy_fill"
 
 
-def allocate(amount: Decimal) -> list[tuple[str, Decimal]]:
+def model(model_id: str) -> Model:
+    if model_id not in MODELS:
+        raise ApiError(422, "unknown_model", f"There's no model portfolio called {model_id!r}.")
+    return MODELS[model_id]
+
+
+def allocate(amount: Decimal, weights: Weights = MODELS[DEFAULT_MODEL].weights) -> list[tuple[str, Decimal]]:
     """Split by target weight, half-up to the cent; the largest leg absorbs the remainder
     so the legs always sum exactly to `amount`."""
     if amount < MIN_INVESTMENT:
         raise ApiError(422, "below_minimum", "Minimum investment is $10.00.")
-    legs = [(symbol, round_cash(amount * weight)) for symbol, weight in MODEL_PORTFOLIO]
-    largest = max(range(len(legs)), key=lambda i: MODEL_PORTFOLIO[i][1])
+    legs = [(symbol, round_cash(amount * weight)) for symbol, weight in weights]
+    largest = max(range(len(legs)), key=lambda i: weights[i][1])
     others = sum((cents for i, (_, cents) in enumerate(legs) if i != largest), ZERO)
     legs[largest] = (legs[largest][0], amount - others)
-    if any(cents < MIN_ORDER for _, cents in legs):  # unreachable with the current weights; guards edits
+    if any(cents < MIN_ORDER for _, cents in legs):  # unreachable with weights ≥ 10%; guards edits
         raise ApiError(422, "below_minimum", "Each order must be at least $1.00.")
     return legs
 
@@ -52,12 +88,18 @@ def client_order_id(account_id: str, idempotency_key: str | None, order_id: str,
 
 
 def create_orders(
-    s: Store, account_id: str, amount: Decimal, now: datetime, source: str, idempotency_key: str | None = None
+    s: Store,
+    account_id: str,
+    amount: Decimal,
+    now: datetime,
+    source: str,
+    idempotency_key: str | None = None,
+    weights: Weights = MODELS[DEFAULT_MODEL].weights,
 ) -> list[Order]:
     if amount > available_cash(s, account_id):
         raise ApiError(422, "insufficient_cash", "Amount is more than your available cash.")
     orders = []
-    for symbol, notional in allocate(amount):
+    for symbol, notional in allocate(amount, weights):
         oid = s.next_id("O")
         o = Order(
             id=oid,
