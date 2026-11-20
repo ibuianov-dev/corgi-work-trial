@@ -21,7 +21,7 @@ export function StatementCard({ s, audience }: { s: Statement; audience: "custom
       </CardHeader>
       <CardContent className="space-y-4">
         {revised && latest.correction && (
-          <div className="rounded-md border p-3 text-sm">
+          <div className="rounded-md border border-l-4 border-l-brand-orange bg-background p-3 text-sm">
             <p>
               <span className="font-medium">Revised on {date(latest.correction.created_at)}:</span>{" "}
               {latest.correction.reason}

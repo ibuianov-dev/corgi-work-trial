@@ -19,7 +19,7 @@ export function SourceBadge({ source }: { source: string }) {
     const name = source === "alpaca" ? "Alpaca" : "Plaid"
     return (
       <Badge variant="outline" className="gap-1.5 font-normal" title={`Live: real call to the ${name} sandbox`}>
-        <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden />
+        <span className="size-1.5 rounded-full bg-gain" aria-hidden />
         Live · {name} sandbox
       </Badge>
     )
@@ -36,24 +36,23 @@ export function SourceBadge({ source }: { source: string }) {
   )
 }
 
-/** Compact legend of what's live vs simulated, shown in the sidebar. */
+/** One-line legend of what's live vs simulated, shown as a strip under the header. */
 export function DataSourcesLegend() {
   return (
-    <div className="space-y-1.5 text-xs text-muted-foreground">
-      <p className="font-medium text-foreground">Data sources</p>
-      <p className="flex gap-1.5">
-        <span className="mt-1 size-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden />
+    <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-1 text-xs text-muted-foreground md:justify-center md:px-8">
+      <span className="eyebrow text-foreground">Sandbox demo</span>
+      <span className="flex items-center gap-1.5">
+        <span className="size-1.5 shrink-0 rounded-full bg-gain" aria-hidden />
         <span>
-          <span className="text-foreground">Live sandboxes:</span> Alpaca (account, deposits, orders) and Plaid (bank
-          link, balance)
+          <span className="text-foreground">Live:</span> Alpaca (account, deposits, orders) · Plaid (bank link, balance)
         </span>
-      </p>
-      <p className="flex gap-1.5">
-        <span className="mt-1 size-1.5 shrink-0 rounded-full border border-current" aria-hidden />
+      </span>
+      <span className="flex items-center gap-1.5">
+        <span className="size-1.5 shrink-0 rounded-full border border-current" aria-hidden />
         <span>
           <span className="text-foreground">Simulated:</span> October history, dividends, prices
         </span>
-      </p>
+      </span>
     </div>
   )
 }
@@ -63,8 +62,13 @@ const BAD = ["failed", "rejected", "canceled", "amount_mismatch", "missing_in_le
 
 export function StatusBadge({ status }: { status: string }) {
   const key = status.split(" ")[0]
-  const variant = GOOD.includes(key) ? "secondary" : BAD.includes(key) ? "destructive" : "outline"
-  return <Badge variant={variant}>{status.replaceAll("_", " ")}</Badge>
+  const good = GOOD.includes(key)
+  const variant = good ? "secondary" : BAD.includes(key) ? "destructive" : "outline"
+  return (
+    <Badge variant={variant} className={good ? "bg-accent text-accent-foreground" : undefined}>
+      {status.replaceAll("_", " ")}
+    </Badge>
+  )
 }
 
 /** Loading / error / empty states for any query. */
@@ -112,15 +116,27 @@ export function Refs({ ids }: { ids: string[] }) {
 }
 
 export function PageTitle({ children }: { children: ReactNode }) {
-  return <h1 className="text-2xl font-semibold tracking-tight">{children}</h1>
+  return <h1 className="text-3xl font-medium tracking-tight md:text-4xl">{children}</h1>
+}
+
+/** Colour for an already-formatted signed value ("+$1.00", "−0.42%"). Reads the sign from the
+ *  string only; the sign itself stays visible, so colour is never the only cue. */
+function toneOf(value: string) {
+  if (value.startsWith("−") || value.startsWith("-")) return "text-loss"
+  if (value.startsWith("+") && /[1-9]/.test(value)) return "text-gain"
+  return ""
 }
 
 /** A label above a number. */
 export function Figure({ label, value, large }: { label: string; value: string; large?: boolean }) {
   return (
-    <div>
-      <p className="text-sm text-muted-foreground">{label}</p>
-      <p className={`font-semibold tabular-nums ${large ? "text-4xl tracking-tight" : "text-xl"}`}>{value}</p>
+    <div className="space-y-2">
+      <p className="eyebrow">{label}</p>
+      <p
+        className={`font-medium tracking-tight tabular-nums ${large ? "text-4xl md:text-5xl" : "text-2xl"} ${toneOf(value)}`}
+      >
+        {value}
+      </p>
     </div>
   )
 }
@@ -128,8 +144,8 @@ export function Figure({ label, value, large }: { label: string; value: string; 
 export function SkeletonFigure({ large }: { large?: boolean }) {
   return (
     <div className="space-y-2">
-      <Skeleton className="h-4 w-24" />
-      <Skeleton className={large ? "h-10 w-56" : "h-7 w-32"} />
+      <Skeleton className="h-3 w-24" />
+      <Skeleton className={large ? "h-12 w-64" : "h-8 w-32"} />
     </div>
   )
 }

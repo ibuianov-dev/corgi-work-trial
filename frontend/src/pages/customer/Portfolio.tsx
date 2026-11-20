@@ -27,7 +27,7 @@ export default function Portfolio() {
           <>
             <Figure label="Account value" value={money(p.account_value)} large />
 
-            <div className="grid grid-cols-2 gap-6 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-6 border-y py-5 sm:grid-cols-3 sm:gap-0 sm:divide-x sm:*:px-6 sm:*:first:pl-0">
               <Figure label="Contributions" value={money(p.contributions)} />
               <Figure label="Investment gain" value={signedMoney(p.investment_gain)} />
               {p.latest_return && (

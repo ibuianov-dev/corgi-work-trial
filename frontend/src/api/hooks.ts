@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ApiError, api } from "./http"
-import type { Order, Portfolio, ResolveAction } from "./types"
+import type { Model, Order, Portfolio, ResolveAction } from "./types"
 
 // One hook per endpoint. Mutations invalidate everything: the data set is tiny and
 // a single change (e.g. a correction) touches portfolio, history and statements at once.
@@ -134,7 +134,20 @@ export function useChooseModel() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: api.chooseModel,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["portfolio"] }),
+    // Optimistic: mark the clicked model current right away (it moves no money), roll back on error.
+    onMutate: async (modelId: string) => {
+      await qc.cancelQueries({ queryKey: ["portfolio"] })
+      const before = qc.getQueryData<Portfolio>(["portfolio"])
+      const model = qc.getQueryData<Model[]>(["models"])?.find((m) => m.id === modelId)
+      if (before && model) qc.setQueryData<Portfolio>(["portfolio"], { ...before, model })
+      return { before }
+    },
+    onError: (_err, _id, ctx) => {
+      if (ctx?.before) qc.setQueryData(["portfolio"], ctx.before)
+    },
+    onSuccess: (model) => qc.setQueryData<Portfolio>(["portfolio"], (p) => (p ? { ...p, model } : p)),
+    // Refresh the rest in the background (that GET polls Alpaca).
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["portfolio"] }),
   })
 }
 

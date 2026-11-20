@@ -5,6 +5,8 @@ import { ApiError } from "@/api/http"
 import type { Role } from "@/api/types"
 import { homeFor } from "@/lib/roles"
 import { DataSourcesLegend } from "@/components/shared"
+import { BrandLogo } from "@/components/Brand"
+import { Button } from "@/components/ui/button"
 import Login from "@/pages/Login"
 import Portfolio from "@/pages/customer/Portfolio"
 import Cash from "@/pages/customer/Cash"
@@ -50,7 +52,7 @@ const NAV: Record<Role, { to: string; label: string }[]> = {
   ],
 }
 
-/** Role guard (UX only; the backend enforces access) + sidebar layout. */
+/** Role guard (UX only; the backend enforces access) + top-bar layout. */
 function Shell({ role }: { role: Role }) {
   const me = useMe()
   const logout = useLogout()
@@ -63,52 +65,58 @@ function Shell({ role }: { role: Role }) {
   if (me.data.role !== role) return <Navigate to={homeFor(me.data.role)} replace />
 
   return (
-    <div className="flex min-h-screen flex-col md:flex-row">
-      <aside className="flex shrink-0 flex-col gap-4 border-b p-4 md:sticky md:top-0 md:h-screen md:w-56 md:gap-6 md:border-r md:border-b-0">
-        <div>
-          <p className="font-semibold">Corgi Invest</p>
-          <p className="text-xs text-muted-foreground">{role === "ops" ? "Operations" : me.data.name}</p>
-        </div>
-        <nav className="flex gap-1 overflow-x-auto md:flex-col">
-          {NAV[role].map((n) => (
-            <NavLink
-              key={n.to}
-              to={n.to}
-              end
-              className={({ isActive }) =>
-                `rounded-md px-3 py-1.5 text-sm whitespace-nowrap ${isActive ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground"}`
-              }
+    <div className="min-h-screen">
+      <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-10 px-4 md:px-8">
+          <div className="flex h-16 items-center">
+            <BrandLogo to={homeFor(role)} sub={role === "ops" ? "Operations" : undefined} />
+          </div>
+          <nav className="order-last -mx-4 flex w-[calc(100%+2rem)] gap-6 overflow-x-auto border-t px-4 md:order-none md:mx-0 md:w-auto md:self-stretch md:border-t-0 md:px-0">
+            {NAV[role].map((n) => (
+              <NavLink
+                key={n.to}
+                to={n.to}
+                end
+                className={({ isActive }) =>
+                  `flex items-center border-b-2 py-3 text-sm whitespace-nowrap transition-colors ${isActive ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`
+                }
+              >
+                {n.label}
+              </NavLink>
+            ))}
+          </nav>
+          <div className="ml-auto flex items-center gap-2 text-sm">
+            <span className="mr-2 hidden text-right leading-tight lg:block">
+              <span className="block">{role === "ops" ? "Operations" : me.data.name}</span>
+              <span className="block text-xs text-muted-foreground">{me.data.email}</span>
+            </span>
+            {role === "ops" && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={reset.isPending}
+                onClick={() => {
+                  if (window.confirm("Reset all demo data? This also empties the live Alpaca sandbox account."))
+                    reset.mutate()
+                }}
+              >
+                Reset demo data
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => logout.mutate(undefined, { onSuccess: () => navigate("/login") })}
             >
-              {n.label}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="hidden md:mt-auto md:block">
+              Log out
+            </Button>
+          </div>
+        </div>
+        <div className="border-t bg-card px-4 py-2">
           <DataSourcesLegend />
         </div>
-        <div className="flex gap-4 text-xs text-muted-foreground md:block md:space-y-1">
-          <p className="hidden truncate md:block">{me.data.email}</p>
-          <button
-            className="block hover:text-foreground"
-            onClick={() => logout.mutate(undefined, { onSuccess: () => navigate("/login") })}
-          >
-            Log out
-          </button>
-          {role === "ops" && (
-            <button
-              className="block hover:text-foreground"
-              disabled={reset.isPending}
-              onClick={() => {
-                if (window.confirm("Reset all demo data? This also empties the live Alpaca sandbox account."))
-                  reset.mutate()
-              }}
-            >
-              Reset demo data
-            </button>
-          )}
-        </div>
-      </aside>
-      <main className="w-full min-w-0 max-w-5xl space-y-8 p-4 md:p-10">
+      </header>
+      <main className="mx-auto w-full min-w-0 max-w-6xl space-y-8 px-4 py-8 md:px-8 md:py-12">
         <RefLinksContext.Provider value={role === "ops"}>
           <Outlet />
         </RefLinksContext.Provider>

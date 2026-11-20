@@ -29,14 +29,15 @@ frontend/
   .prettierrc.json            Prettier: no semicolons, double quotes, 120 cols (Markdown excluded)
   src/
     main.tsx                  React root
-    App.tsx                   QueryClient (401 → /login), router, role-guarded Shell + sidebar nav
-    index.css                 Tailwind v4 + shadcn theme tokens
+    App.tsx                   QueryClient (401 → /login), router, role-guarded Shell + top nav bar
+    index.css                 Tailwind v4 + shadcn theme tokens (Corgi palette: stone, deep green; Inter)
     api/
       http.ts                 fetch wrapper: same-origin /api, credentials, ApiError, Idempotency-Key
       types.ts                response types (mirror backend api/schemas.py); money is always string
       hooks.ts                one TanStack Query hook per endpoint; all refetch/polling rules live here
     components/
       ui/                     shadcn primitives (added with the shadcn CLI)
+      Brand.tsx               Corgi mark + "Corgi Invest" wordmark (favicon: public/favicon.svg)
       shared.tsx              source badges, live/simulated legend, loading/error/empty states
       StatementCard.tsx       original vs revised return + "How was this calculated?" (both roles)
       LinkBankButton.tsx      Plaid Link (sandbox); `reconnect` = update mode for the current bank
